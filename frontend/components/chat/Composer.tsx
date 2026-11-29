@@ -1,31 +1,204 @@
 "use client";
+
 import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from "react";
-import { Mic, Paperclip, Send, Square, X, FileText, Loader2 } from "lucide-react";
+import { FileText, Image as ImageIcon, Loader2, Mic, Paperclip, Send, Square, X } from "lucide-react";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import type { ChatAttachment, ChatMode } from "@/hooks/useChat";
-interface Props { value: string; onChange: (v:string)=>void; onSend: (attachments?: ChatAttachment[], mode?: ChatMode)=>void; onStop:()=>void; busy:boolean; locked:boolean; max:number; inputRef:RefObject<HTMLTextAreaElement>; }
-const MODE_INFO:Record<ChatMode,{label:string;desc:string}>={
- auto:{label:"Automático",desc:"A CRISO.AI decide sozinha o jeito de responder pelo assunto da sua pergunta (código, estudo, meio ambiente, conversa)."},
- developer:{label:"Desenvolvedor",desc:"Foco técnico: explica a causa provável do erro, propõe correções seguras e testáveis, mostra código e comandos."},
- teacher:{label:"Professor",desc:"Explica passo a passo, em linguagem simples, com exemplos, e confere se você entendeu."},
- sustainability:{label:"Socioambiental",desc:"Prioriza sustentabilidade e impacto ambiental, com soluções práticas, separando fatos de estimativas."},
-};
-const MAX_FILE=5*1024*1024;
-const ALLOWED=new Set(["image/png","image/jpeg","image/webp","application/pdf","text/plain","text/markdown","text/csv","application/json","text/html","text/css","text/javascript","application/xml"]);
-export function Composer({value,onChange,onSend,onStop,busy,locked,max,inputRef}:Props){
- const fileRef=useRef<HTMLInputElement>(null); const [files,setFiles]=useState<ChatAttachment[]>([]); const [fileNames,setFileNames]=useState<string[]>([]); const [mode,setMode]=useState<ChatMode>("auto"); const [fileError,setFileError]=useState(""); const valueRef=useRef(value); valueRef.current=value; const voice=useVoiceInput({getValue:()=>valueRef.current,setValue:onChange,max,onError:setFileError}); const recording=voice.recording;
- useEffect(()=>{const el=inputRef.current;if(!el)return;el.style.height="auto";el.style.height=`${Math.min(el.scrollHeight,160)}px`;},[value,inputRef]);
- function keyDown(e:KeyboardEvent<HTMLTextAreaElement>){if(e.key==="Enter"&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();send();}}
- async function pickFiles(e:ChangeEvent<HTMLInputElement>){setFileError("");const selected=Array.from(e.target.files||[]) as File[];if(files.length+selected.length>5){setFileError("Envie até 5 arquivos por mensagem.");e.target.value="";return;}const next=[...files];const names=[...fileNames];for(const file of selected){if(file.size>MAX_FILE){setFileError(`${file.name}: limite de 5 MB por arquivo.`);continue;}const mime=file.type||guessMime(file.name);if(!ALLOWED.has(mime)&&! /\.(md|txt|csv|json|xml|js|jsx|ts|tsx|py|sql|log|yaml|yml)$/i.test(file.name)){setFileError(`${file.name}: formato não suportado.`);continue;}const data=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]||"");reader.onerror=reject;reader.readAsDataURL(file);});next.push({name:file.name,mimeType:mime,data});names.push(file.name);}setFiles(next);setFileNames(names);e.target.value="";}
- function guessMime(name:string){if(/\.(md|txt|log)$/i.test(name))return "text/plain";if(/\.csv$/i.test(name))return "text/csv";if(/\.json$/i.test(name))return "application/json";if(/\.(js|jsx|ts|tsx)$/i.test(name))return "text/javascript";if(/\.py$/i.test(name))return "text/plain";if(/\.html$/i.test(name))return "text/html";if(/\.css$/i.test(name))return "text/css";if(/\.pdf$/i.test(name))return "application/pdf";return "application/octet-stream";}
- function send(){if((value.trim()||files.length)&&!locked){voice.abort();onSend(files,mode);setFiles([]);setFileNames([]);setFileError("");}}
- const canSend=!!value.trim()||files.length>0;return <div className="px-3 pb-3 pt-2 sm:px-6 sm:pb-4"><div className="mx-auto max-w-3xl"><div className="rounded-[22px] border border-criso-accent/45 bg-[linear-gradient(145deg,rgba(7,30,22,0.98),rgba(5,17,14,0.98))] transition-colors focus-within:border-criso-accent/80">
- {files.length>0&&<div className="flex flex-wrap gap-2 px-4 pt-3">{files.map((f,i)=><span key={`${f.name}-${i}`} className="inline-flex items-center gap-2 rounded-lg border border-criso-line bg-criso-surface px-2 py-1 text-xs"><FileText size={14}/>{f.name}<button onClick={()=>{setFiles(v=>v.filter((_,n)=>n!==i));setFileNames(v=>v.filter((_,n)=>n!==i));}} aria-label={`Remover ${f.name}`}><X size={13}/></button></span>)}</div>}
- <textarea ref={inputRef} value={value} onChange={e=>{if(recording)voice.abort();onChange(e.target.value.slice(0,max));}} onKeyDown={keyDown} rows={1} placeholder="Digite sua mensagem..." aria-label="Mensagem para a CRISO.AI" className="block max-h-40 w-full resize-none bg-transparent px-4 pt-4 text-[15px] leading-6 text-criso-text placeholder:text-criso-faint focus:outline-none sm:px-5"/>
- <div className="flex flex-wrap items-center gap-1.5 px-2.5 pb-2.5 pt-2 sm:gap-2 sm:px-3 sm:pb-3"><input ref={fileRef} type="file" multiple accept="image/png,image/jpeg,image/webp,application/pdf,text/plain,text/markdown,text/csv,application/json,text/html,text/css,.js,.jsx,.ts,.tsx,.py,.sql,.md,.yaml,.yml,.log" className="hidden" onChange={pickFiles}/>
- <button onClick={()=>fileRef.current?.click()} className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-left text-criso-muted hover:bg-criso-surface" title="Anexar arquivos"><span className="flex h-9 w-9 items-center justify-center rounded-full border border-criso-line bg-criso-surface/70"><Paperclip size={17}/></span><span className="hidden text-xs sm:block">Anexar</span></button>
- <button onClick={()=>void voice.toggle()} disabled={voice.transcribing} className={`flex items-center gap-2 rounded-xl px-2 py-1.5 text-left ${recording?"text-criso-danger":"text-criso-muted hover:bg-criso-surface"}`} title={recording?"Parar de gravar":"Falar para escrever"} aria-pressed={recording}><span className={`flex h-9 w-9 items-center justify-center rounded-full border border-criso-line bg-criso-surface/70 ${recording?"animate-pulse border-criso-danger":""}`}>{voice.transcribing?<Loader2 size={17} className="animate-spin"/>:<Mic size={17}/>}</span><span className="hidden text-xs sm:block">{voice.transcribing?"Transcrevendo…":recording?"Ouvindo… (toque p/ parar)":"Áudio"}</span></button>
- <label className="ml-1 flex items-center gap-1 text-[11px] text-criso-muted" title={MODE_INFO[mode].desc}>Modo <select value={mode} onChange={e=>setMode(e.target.value as ChatMode)} aria-describedby="mode-desc" className="max-w-32 rounded-lg border border-criso-line bg-criso-surface px-2 py-1.5 text-xs text-criso-text">{(Object.keys(MODE_INFO) as ChatMode[]).map(k=><option key={k} value={k}>{MODE_INFO[k].label}</option>)}</select></label>
- <span className={`ml-auto text-xs tabular-nums ${value.length>max*.85?"text-criso-danger":"text-criso-faint"}`}>{value.length}/{max}</span>{busy?<button onClick={onStop} className="flex h-11 w-11 items-center justify-center rounded-full border border-criso-line text-criso-text hover:text-criso-danger" aria-label="Interromper resposta"><Square size={15}/></button>:<button onClick={send} disabled={!canSend||locked} className="flex h-11 w-11 items-center justify-center rounded-full bg-criso-accent text-criso-ink disabled:opacity-40" aria-label="Enviar mensagem"><Send size={18}/></button>}</div></div>
- <p id="mode-desc" className="mt-2 px-2 text-[11px] leading-4 text-criso-muted"><span className="font-semibold text-criso-accent">Modo {MODE_INFO[mode].label}:</span> {MODE_INFO[mode].desc}</p>{fileError&&<p role="alert" className="mt-2 px-2 text-xs text-criso-danger">{fileError}</p>}<p className="mt-2 px-1 text-center text-[11px] text-criso-faint">A CRISO.AI pode cometer erros. Shift + Enter para nova linha. Arquivos: até 5 MB cada.</p></div></div>;
+import { FILE_ACCEPT, MAX_FILES, guessMime, isImageMime, validateFile } from "@/lib/attachments";
+import { ToolsMenu } from "./ToolsMenu";
+
+interface Props {
+  value: string;
+  onChange: (v: string) => void;
+  onSend: (attachments?: ChatAttachment[], mode?: ChatMode) => void;
+  onStop: () => void;
+  busy: boolean;
+  locked: boolean;
+  max: number;
+  inputRef: RefObject<HTMLTextAreaElement>;
+  searchEnabled: boolean;
+}
+
+function readAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+export function Composer({ value, onChange, onSend, onStop, busy, locked, max, inputRef, searchEnabled }: Props) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [files, setFiles] = useState<ChatAttachment[]>([]);
+  const [mode, setMode] = useState<ChatMode>("auto");
+  const [fileError, setFileError] = useState("");
+
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const voice = useVoiceInput({ getValue: () => valueRef.current, setValue: onChange, max, onError: setFileError });
+  const recording = voice.recording;
+
+  // Campo expansível: cresce com o texto até ~10 linhas, depois rola por dentro.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+  }, [value, inputRef]);
+
+  function keyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      send();
+    }
+  }
+
+  async function pickFiles(e: ChangeEvent<HTMLInputElement>) {
+    setFileError("");
+    const selected = Array.from(e.target.files || []) as File[];
+    e.target.value = "";
+    if (files.length + selected.length > MAX_FILES) {
+      setFileError(`Envie até ${MAX_FILES} arquivos por mensagem.`);
+      return;
+    }
+    const next = [...files];
+    for (const file of selected) {
+      const problem = validateFile(file);
+      if (problem) {
+        setFileError(problem);
+        continue;
+      }
+      try {
+        next.push({ name: file.name, mimeType: file.type || guessMime(file.name), data: await readAsBase64(file) });
+      } catch {
+        setFileError(`${file.name}: não foi possível ler o arquivo.`);
+      }
+    }
+    setFiles(next);
+  }
+
+  function send() {
+    if ((value.trim() || files.length) && !locked) {
+      voice.abort();
+      onSend(files, mode);
+      setFiles([]);
+      setFileError("");
+    }
+  }
+
+  const canSend = !!value.trim() || files.length > 0;
+  const ghost =
+    "inline-flex h-9 items-center gap-1.5 rounded-full px-2.5 text-[13px] text-criso-muted transition-colors hover:bg-criso-raised hover:text-criso-text sm:px-3";
+
+  return (
+    <div className="px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-5">
+      <div className="mx-auto w-full max-w-3xl">
+        <div className="rounded-3xl border border-criso-line bg-criso-surface shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_24px_-12px_rgb(0_0_0/0.12)] transition-[border-color,box-shadow] focus-within:border-criso-accent/50 focus-within:ring-4 focus-within:ring-criso-accent/10">
+          {files.length > 0 && (
+            <ul className="flex flex-wrap gap-2 px-4 pt-3.5" aria-label="Arquivos anexados">
+              {files.map((f, i) => (
+                <li
+                  key={`${f.name}-${i}`}
+                  className="inline-flex max-w-[14rem] items-center gap-2 rounded-lg border border-criso-line bg-criso-panel py-1.5 pl-2.5 pr-1.5 text-xs"
+                >
+                  {isImageMime(f.mimeType) ? <ImageIcon size={14} className="shrink-0 text-criso-muted" /> : <FileText size={14} className="shrink-0 text-criso-muted" />}
+                  <span className="truncate">{f.name}</span>
+                  <button
+                    onClick={() => setFiles((v) => v.filter((_, n) => n !== i))}
+                    className="rounded p-0.5 text-criso-muted hover:bg-criso-raised hover:text-criso-text"
+                    aria-label={`Remover ${f.name}`}
+                  >
+                    <X size={13} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <textarea
+            ref={inputRef}
+            value={value}
+            onChange={(e) => {
+              if (recording) voice.abort();
+              onChange(e.target.value.slice(0, max));
+            }}
+            onKeyDown={keyDown}
+            rows={1}
+            placeholder="Digite sua mensagem..."
+            aria-label="Mensagem para a CRISO.AI"
+            enterKeyHint="send"
+            className="block max-h-[220px] min-h-[52px] w-full resize-none bg-transparent px-5 pb-1 pt-4 text-base leading-6 text-criso-text placeholder:text-criso-faint focus:outline-none sm:text-[15.5px]"
+          />
+
+          <div className="flex items-center gap-0.5 px-2.5 pb-2.5 pt-1 sm:px-3 sm:pb-3">
+            <input ref={fileRef} type="file" multiple accept={FILE_ACCEPT} className="hidden" onChange={pickFiles} />
+            <button type="button" onClick={() => fileRef.current?.click()} className={ghost} title="Anexar arquivos" aria-label="Anexar arquivos">
+              <Paperclip size={16} strokeWidth={1.75} />
+              <span className="hidden sm:inline">Anexar arquivo</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void voice.toggle()}
+              disabled={voice.transcribing}
+              aria-pressed={recording}
+              title={recording ? "Parar de gravar" : "Falar para escrever"}
+              className={`${ghost} ${recording ? "!bg-criso-danger/10 !text-criso-danger" : ""} disabled:cursor-wait`}
+            >
+              {voice.transcribing ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : (
+                <Mic size={16} strokeWidth={1.75} className={recording ? "animate-pulse" : ""} />
+              )}
+              <span className={recording || voice.transcribing ? "" : "hidden sm:inline"}>
+                {voice.transcribing ? "Transcrevendo…" : recording ? "Ouvindo… toque para parar" : "Áudio"}
+              </span>
+            </button>
+
+            <span className="mx-1 h-5 w-px bg-criso-line" aria-hidden="true" />
+            <ToolsMenu mode={mode} onChange={setMode} searchEnabled={searchEnabled} />
+
+            <span className="ml-auto flex items-center gap-2 pl-2">
+              {value.length > max * 0.7 && (
+                <span className={`text-xs tabular-nums ${value.length > max * 0.9 ? "text-criso-danger" : "text-criso-faint"}`}>
+                  {value.length}/{max}
+                </span>
+              )}
+              {busy ? (
+                <button
+                  onClick={onStop}
+                  className="flex h-9 w-9 items-center justify-center rounded-full border border-criso-line text-criso-text transition-colors hover:border-criso-danger/50 hover:text-criso-danger"
+                  aria-label="Interromper resposta"
+                  title="Interromper resposta"
+                >
+                  <Square size={13} fill="currentColor" />
+                </button>
+              ) : (
+                <button
+                  onClick={send}
+                  disabled={!canSend || locked}
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-criso-primary text-criso-primary-fg transition-all hover:bg-criso-primary-hover active:scale-95 disabled:bg-criso-raised disabled:text-criso-faint"
+                  aria-label="Enviar mensagem"
+                  title="Enviar (Enter)"
+                >
+                  <Send size={16} className="-ml-px mt-px" />
+                </button>
+              )}
+            </span>
+          </div>
+        </div>
+
+        {fileError && (
+          <p role="alert" className="mt-2 px-3 text-xs text-criso-danger">
+            {fileError}
+          </p>
+        )}
+        <p className="mt-2 px-2 text-center text-[11.5px] text-criso-faint">
+          A CRISO.AI pode cometer erros. Confira as informações importantes.
+          <span className="hidden sm:inline"> Shift + Enter para nova linha.</span>
+        </p>
+      </div>
+    </div>
+  );
 }

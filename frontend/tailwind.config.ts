@@ -7,6 +7,7 @@ import type { Config } from "tailwindcss";
 // gerada por IA.
 
 const config: Config = {
+  darkMode: "class",
   content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}", "./hooks/**/*.{ts,tsx}", "./lib/**/*.{ts,tsx}"],
   theme: {
     extend: {
@@ -26,21 +27,24 @@ const config: Config = {
         rust: "#B3492F",        // usado só para erro/alerta, com moderação
         line: "#D9DFD2",        // bordas e divisores
         surface: "#FFFFFF",
-        // Tema escuro da tela /chat (redesign). Usado só dentro de `.criso-theme`.
+        // Tokens da tela /chat. Os valores vivem em app/globals.css (variáveis CSS, tema claro e escuro);
+        // aqui só apontamos para elas, para que `bg-criso-panel/60` etc. continuem funcionando.
         criso: {
-          bg: "#040b09",
-          panel: "#07130f",
-          surface: "#0a1a15",
-          raised: "#0f241c",
-          line: "#143327",
-          text: "#e8f3ee",
-          muted: "#8aa597",
-          faint: "#6b8a7a",
-          accent: "#22d36b",
-          "accent-dark": "#17a853",
-          ink: "#04130c", // texto sobre fundo verde
-          cyan: "#2fd1c5",
-          danger: "#f2776b",
+          bg: "rgb(var(--c-bg) / <alpha-value>)",
+          panel: "rgb(var(--c-panel) / <alpha-value>)",
+          surface: "rgb(var(--c-surface) / <alpha-value>)",
+          raised: "rgb(var(--c-raised) / <alpha-value>)",
+          soft: "rgb(var(--c-soft) / <alpha-value>)", // verde suave: item ativo, bolha do usuário
+          line: "rgb(var(--c-line) / <alpha-value>)",
+          text: "rgb(var(--c-text) / <alpha-value>)",
+          muted: "rgb(var(--c-muted) / <alpha-value>)",
+          faint: "rgb(var(--c-faint) / <alpha-value>)",
+          accent: "rgb(var(--c-accent) / <alpha-value>)", // verde principal: ícones, foco, indicadores
+          link: "rgb(var(--c-link) / <alpha-value>)", // verde legível como TEXTO sobre o fundo
+          primary: "rgb(var(--c-primary) / <alpha-value>)", // preenchimento de botões
+          "primary-hover": "rgb(var(--c-primary-hover) / <alpha-value>)",
+          "primary-fg": "rgb(var(--c-primary-fg) / <alpha-value>)", // texto sobre o botão
+          danger: "rgb(var(--c-danger) / <alpha-value>)",
         },
       },
       fontFamily: {

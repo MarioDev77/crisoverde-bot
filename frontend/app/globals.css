@@ -61,13 +61,67 @@
   );
 }
 
-/* ─── Tema escuro do chat (redesign) ───────────────────────────────────────
-   Tudo escopado em `.criso-theme`: login, cadastro, home e painel admin
-   continuam com o visual claro, sem nenhuma alteração. */
+/* ─── Tema do chat (claro e escuro) ────────────────────────────────────────
+   Os tokens são variáveis CSS (triplas RGB, para o Tailwind aplicar opacidade). O claro segue a paleta da
+   marca: verde #16A34A, verde escuro #087A35, verde suave #EAF7EE, fundos #FFFFFF/#F8FAF9, texto #171717/#737373,
+   bordas #E5E7EB. A classe `dark` fica no <html> (script em app/layout.tsx, sem piscar).
+   Login, cadastro, home e painel admin não usam estes tokens e continuam como estavam. */
+:root {
+  --c-bg: 255 255 255;
+  --c-panel: 248 250 249;
+  --c-surface: 255 255 255;
+  --c-raised: 240 244 242;
+  --c-soft: 234 247 238;
+  --c-line: 229 231 235;
+  --c-text: 23 23 23;
+  --c-muted: 115 115 115;
+  --c-faint: 140 145 142;
+  --c-accent: 22 163 74;
+  --c-link: 8 122 53;
+  --c-primary: 8 122 53;
+  --c-primary-hover: 6 98 42;
+  --c-primary-fg: 255 255 255;
+  --c-danger: 220 38 38;
+
+  /* realce de sintaxe */
+  --tok-kw: #7e22ce;
+  --tok-str: #15803d;
+  --tok-num: #b45309;
+  --tok-com: #6b7280;
+  --tok-fn: #1d4ed8;
+}
+.dark {
+  --c-bg: 15 18 17;
+  --c-panel: 20 24 22;
+  --c-surface: 24 29 27;
+  --c-raised: 32 39 36;
+  --c-soft: 22 48 35;
+  --c-line: 43 51 47;
+  --c-text: 237 241 239;
+  --c-muted: 154 163 158;
+  --c-faint: 120 130 124;
+  --c-accent: 34 197 94;
+  --c-link: 74 222 128;
+  --c-primary: 34 197 94;
+  --c-primary-hover: 74 222 128;
+  --c-primary-fg: 4 19 12;
+  --c-danger: 248 113 113;
+
+  --tok-kw: #c4b5fd;
+  --tok-str: #86efac;
+  --tok-num: #fcd34d;
+  --tok-com: #8a948f;
+  --tok-fn: #93c5fd;
+}
+
 .criso-theme {
+  color-scheme: light;
+  background: rgb(var(--c-bg));
+  color: rgb(var(--c-text));
+  -webkit-tap-highlight-color: transparent;
+}
+.dark .criso-theme {
   color-scheme: dark;
-  background: #040b09;
-  color: #e8f3ee;
 }
 .criso-theme h1,
 .criso-theme h2,
@@ -76,56 +130,94 @@
   font-family: var(--font-body), system-ui, sans-serif;
 }
 .criso-theme ::selection {
-  background: rgba(34, 211, 107, 0.3);
+  background: rgb(var(--c-accent) / 0.25);
 }
 .criso-theme :focus-visible {
-  outline: 2px solid #22d36b;
+  outline: 2px solid rgb(var(--c-accent));
   outline-offset: 2px;
 }
 .criso-scroll {
   scrollbar-width: thin;
-  scrollbar-color: #143327 transparent;
+  scrollbar-color: rgb(var(--c-line)) transparent;
 }
+
+/* Realce de sintaxe (lib/highlight.ts) */
+.tok-kw { color: var(--tok-kw); }
+.tok-str { color: var(--tok-str); }
+.tok-num { color: var(--tok-num); }
+.tok-com { color: var(--tok-com); font-style: italic; }
+.tok-fn { color: var(--tok-fn); }
+
 /* Classes compartilhadas (usadas pelo MemoryPanel) redefinidas só dentro do chat */
 .criso-theme .card {
-  background: #0a1a15;
-  border: 1px solid #143327;
-  box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.8);
+  background: rgb(var(--c-surface));
+  border: 1px solid rgb(var(--c-line));
+  box-shadow: 0 24px 60px -24px rgb(0 0 0 / 0.35);
 }
 .criso-theme .field-label {
-  color: #8aa597;
+  color: rgb(var(--c-muted));
 }
 .criso-theme .field-input {
-  background: #0f241c;
-  border-color: #143327;
-  color: #e8f3ee;
+  background: rgb(var(--c-bg));
+  border-color: rgb(var(--c-line));
+  color: rgb(var(--c-text));
 }
 .criso-theme .field-input::placeholder {
-  color: #6b8a7a;
+  color: rgb(var(--c-faint));
 }
 .criso-theme .field-input:focus {
-  border-color: #22d36b;
-  box-shadow: 0 0 0 2px rgba(34, 211, 107, 0.2);
+  border-color: rgb(var(--c-accent));
+  box-shadow: 0 0 0 3px rgb(var(--c-accent) / 0.18);
 }
 .criso-theme .btn-primary {
-  background: #22d36b;
-  color: #04130c;
+  background: rgb(var(--c-primary));
+  color: rgb(var(--c-primary-fg));
 }
 .criso-theme .btn-primary:hover {
-  background: #17a853;
+  background: rgb(var(--c-primary-hover));
 }
 .criso-theme .btn-secondary {
   background: transparent;
-  border-color: #143327;
-  color: #e8f3ee;
+  border-color: rgb(var(--c-line));
+  color: rgb(var(--c-text));
 }
 .criso-theme .btn-secondary:hover {
-  border-color: #22d36b;
-  color: #22d36b;
+  border-color: rgb(var(--c-accent));
+  color: rgb(var(--c-link));
 }
+
+/* Movimento: só onde responde a uma ação ou marca a chegada (tela inicial, resposta nova). */
+@keyframes criso-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes criso-pop {
+  from { opacity: 0; transform: translateY(4px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes criso-dot {
+  0%, 80%, 100% { opacity: 0.25; transform: scale(0.8); }
+  40% { opacity: 1; transform: scale(1); }
+}
+@keyframes criso-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+.animate-criso-in { animation: criso-in 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.animate-criso-pop { animation: criso-pop 0.14s ease-out both; transform-origin: bottom left; }
+.criso-dot { animation: criso-dot 1.2s infinite ease-in-out; }
+.criso-skeleton {
+  background: linear-gradient(90deg, rgb(var(--c-raised)) 30%, rgb(var(--c-panel)) 50%, rgb(var(--c-raised)) 70%);
+  background-size: 200% 100%;
+  animation: criso-shimmer 1.6s infinite linear;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .criso-theme * {
+  .criso-theme *,
+  .criso-theme *::before,
+  .criso-theme *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }

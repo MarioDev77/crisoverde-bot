@@ -1,31 +1,43 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MemoryPanel } from "@/components/MemoryPanel";
 import { useAuth } from "@/lib/auth-context";
-import { useChat } from "@/hooks/useChat";
+import { useChat, type ChatAttachment, type ChatMode } from "@/hooks/useChat";
 import { useConversations } from "@/hooks/useConversations";
+import { useFavorites } from "@/hooks/useFavorites";
 import { useHealth } from "@/hooks/useHealth";
+import { useTheme } from "@/hooks/useTheme";
+import { useViewportHeight } from "@/hooks/useViewportHeight";
 import { Composer } from "./Composer";
+import { HistoryView } from "./HistoryView";
 import { MessageList } from "./MessageList";
-import { RightPanel } from "./RightPanel";
-import { Sidebar } from "./Sidebar";
+import { Sidebar, type View } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { Welcome } from "./Welcome";
 
 const MAX_MESSAGE_LENGTH = 2000;
+const SIDEBAR_KEY = "criso-sidebar-collapsed";
 
 export function ChatApp() {
   const { user, logout } = useAuth();
   const health = useHealth();
   const store = useConversations();
   const chat = useChat(store, health.searchEnabled);
+  const { theme, toggle: toggleTheme } = useTheme();
+  const { favorites, toggleFavorite } = useFavorites(user?.id);
+  useViewportHeight();
 
   const [input, setInput] = useState("");
-  const [query, setQuery] = useState("");
-  const [collapsed, setCollapsed] = useState(false);
+  const [view, setView] = useState<View>("chat");
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -36,110 +48,200 @@ export function ChatApp() {
   const busy = chat.pendingId !== null && chat.pendingId === active?.id;
   const error = chat.error && chat.error.convId === active?.id ? chat.error : null;
 
-  const visibleConversations = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const sorted = [...conversations].sort((a, b) => b.updatedAt - a.updatedAt);
-    return q ? sorted.filter((c) => c.title.toLowerCase().includes(q)) : sorted;
-  }, [conversations, query]);
+  const rename = useCallback(
+    (id: string, title: string) => void store.rename(id, title).catch(() => alert("Não foi possível renomear a conversa.")),
+    [store]
+  );
+  const remove = useCallback(
+    (id: string) =>
+      void store
+        .remove(id)
+        .then(() => {
+          if (favorites.has(id)) toggleFavorite(id); // não deixa um favorito órfão
+        })
+        .catch(() => alert("Não foi possível excluir a conversa.")),
+    [store, favorites, toggleFavorite]
+  );
+
+  const sorted = useMemo(() => [...conversations].sort((a, b) => b.updatedAt - a.updatedAt), [conversations]);
+
+  const toggleCollapsed = useCallback(() => {
+    setCollapsed((v) => {
+      try {
+        localStorage.setItem(SIDEBAR_KEY, v ? "0" : "1");
+      } catch {
+        // sem armazenamento: vale só nesta visita
+      }
+      return !v;
+    });
+  }, []);
 
   const focusInput = useCallback(() => {
     // espera o React terminar de trocar a tela antes de focar
     requestAnimationFrame(() => inputRef.current?.focus());
   }, []);
 
-  /** Cartões, exemplos e sugestões só PREENCHEM o campo — a pessoa revisa e envia. */
-  const pick = useCallback(
-    (text: string) => {
-      setInput(text.slice(0, MAX_MESSAGE_LENGTH));
-      setDrawerOpen(false);
-      setPanelOpen(false);
-      focusInput();
-    },
-    [focusInput]
-  );
-
-  function newChat() {
+  const newChat = useCallback(() => {
     // Não apaga nada: só volta para a tela inicial. A conversa anterior continua na lista.
     chat.finishTyping();
     store.startNew();
+    setView("chat");
     setInput("");
     setDrawerOpen(false);
     focusInput();
-  }
+  }, [chat, store, focusInput]);
 
-  function send(attachments: import("@/hooks/useChat").ChatAttachment[] = [], mode: import("@/hooks/useChat").ChatMode = "auto") {
+  const openSearch = useCallback(() => {
+    setView("history");
+    setDrawerOpen(false);
+    requestAnimationFrame(() => searchRef.current?.focus());
+  }, []);
+
+  const select = useCallback(
+    (id: string) => {
+      chat.finishTyping(); // trocar de conversa não reinicia a animação ao voltar
+      store.select(id);
+      setView("chat");
+      setDrawerOpen(false);
+    },
+    [chat, store]
+  );
+
+  // Atalhos de teclado
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (mod && e.shiftKey && key === "o") {
+        e.preventDefault();
+        newChat();
+      } else if (mod && !e.shiftKey && key === "k") {
+        e.preventDefault();
+        openSearch();
+      } else if (mod && !e.shiftKey && key === "b") {
+        e.preventDefault();
+        toggleCollapsed();
+      } else if (e.key === "/" && !mod && !e.altKey) {
+        const t = e.target as HTMLElement | null;
+        const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
+        if (!typing) {
+          e.preventDefault();
+          setView("chat");
+          focusInput();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [newChat, openSearch, toggleCollapsed, focusInput]);
+
+  function send(attachments: ChatAttachment[] = [], mode: ChatMode = "auto") {
     const text = input.trim();
     if ((!text && attachments.length === 0) || chat.locked) return;
     setInput("");
     chat.send(text || "Analise os arquivos anexados.", attachments, mode);
   }
 
-  const focusSearch = useCallback(() => {
-    requestAnimationFrame(() => searchRef.current?.focus());
-  }, []);
+  const inChat = view === "chat";
+  const opening = inChat && !!active && !active.loaded;
+  const failedToOpen = inChat && !!active && active.loaded && !!active.loadError && messages.length === 0;
+  const showWelcome = inChat && !opening && !failedToOpen && (!active || messages.length === 0);
+  const mod = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 
-  const showWelcome = !active || messages.length === 0;
+  const title = view === "history" ? "Histórico" : view === "favorites" ? "Favoritos" : active?.title ?? "";
 
   return (
-    <div className="criso-theme flex h-[100dvh] overflow-hidden">
+    <div className="criso-theme flex overflow-hidden" style={{ height: "var(--app-h, 100dvh)" }}>
       <Sidebar
         collapsed={collapsed}
-        onToggleCollapsed={() => setCollapsed((v) => !v)}
+        onToggleCollapsed={toggleCollapsed}
         drawerOpen={drawerOpen}
         onCloseDrawer={() => setDrawerOpen(false)}
+        view={view}
+        onView={(v) => {
+          setView(v);
+          if (v === "chat") focusInput();
+        }}
         userName={user?.name ?? ""}
         userEmail={user?.email ?? ""}
-        conversations={visibleConversations}
-        totalCount={conversations.length}
-        filtering={query.trim().length > 0}
+        status={health.status}
+        conversations={sorted}
         activeId={activeId}
         pendingId={chat.pendingId}
+        favorites={favorites}
+        onToggleFavorite={toggleFavorite}
         onNewChat={newChat}
-        onSelect={(id) => {
-          chat.finishTyping(); // trocar de conversa não reinicia a animação ao voltar
-          store.select(id);
-        }}
-        onRename={(id, title) => void store.rename(id, title).catch(() => alert("Não foi possível renomear a conversa."))}
-        onRemove={(id) => void store.remove(id).catch(() => alert("Não foi possível excluir a conversa."))}
-        onOpenMemory={() => {
-          setDrawerOpen(false);
-          setMemoryOpen(true);
-        }}
-        onFocusSearch={focusSearch}
+        onSelect={select}
+        onRename={rename}
+        onRemove={remove}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onOpenMemory={() => setMemoryOpen(true)}
         onLogout={() => void logout()}
+        mod={mod}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar
-          query={query}
-          onQuery={setQuery}
-          searchRef={searchRef}
-          health={health}
-          onOpenDrawer={() => setDrawerOpen(true)}
-          onOpenPanel={() => setPanelOpen(true)}
-        />
+      <div className="flex min-w-0 flex-1 flex-col bg-criso-bg pt-[env(safe-area-inset-top)]">
+        <TopBar title={title} health={health} theme={theme} onToggleTheme={toggleTheme} onOpenDrawer={() => setDrawerOpen(true)} />
 
-        <div className="flex min-h-0 flex-1 gap-4 px-3 pb-3 lg:px-4 lg:pb-4">
-          <main className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-criso-line bg-criso-panel/60">
-            {showWelcome ? (
-              <div className="criso-scroll flex-1 overflow-y-auto">
-                <Welcome onPick={pick} searchEnabled={health.searchEnabled} />
-              </div>
-            ) : (
-              <MessageList
-                messages={messages}
-                busy={busy}
-                searching={chat.searching}
-                error={error}
-                retryIn={chat.retryIn}
-                locked={chat.locked}
-                onRetry={chat.retry}
-                onStop={chat.stop}
-                typingId={chat.typingId}
-                onFinishTyping={chat.finishTyping}
-              />
-            )}
+        <main className="flex min-h-0 flex-1 flex-col">
+          {!inChat && (
+            <HistoryView
+              key={view}
+              kind={view === "favorites" ? "favorites" : "history"}
+              conversations={sorted}
+              favorites={favorites}
+              activeId={activeId}
+              pendingId={chat.pendingId}
+              searchRef={searchRef}
+              onSelect={select}
+              onRename={rename}
+              onRemove={remove}
+              onToggleFavorite={toggleFavorite}
+              onNewChat={newChat}
+            />
+          )}
 
+          {inChat && opening && <OpeningSkeleton />}
+
+          {inChat && failedToOpen && (
+            <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+              <p className="text-[15px] font-medium">Não foi possível abrir esta conversa.</p>
+              <p className="text-sm text-criso-muted">Confira sua conexão e tente de novo.</p>
+              <button
+                onClick={() => active && store.reload(active.id)}
+                className="rounded-full border border-criso-line px-4 py-2 text-sm transition-colors hover:border-criso-accent hover:text-criso-link"
+              >
+                Tentar de novo
+              </button>
+            </div>
+          )}
+
+          {inChat && !opening && !failedToOpen && !showWelcome && (
+            <MessageList
+              messages={messages}
+              conversationId={activeId}
+              busy={busy}
+              searching={chat.searching}
+              error={error}
+              retryIn={chat.retryIn}
+              locked={chat.locked}
+              onRetry={chat.retry}
+              onStop={chat.stop}
+              typingId={chat.typingId}
+              onFinishTyping={chat.finishTyping}
+            />
+          )}
+
+          {/* Na tela inicial a saudação e o campo ficam juntos, um pouco acima do centro. */}
+          {showWelcome && (
+            <div className="flex min-h-0 flex-1 items-end justify-center">
+              <Welcome />
+            </div>
+          )}
+
+          {/* O campo fica montado em todas as telas (só escondido) para não perder anexos nem o modo escolhido. */}
+          <div className={`${inChat ? "" : "hidden"} ${showWelcome ? "[@media(min-height:640px)]:sm:pb-[16vh]" : ""}`}>
             <Composer
               value={input}
               onChange={setInput}
@@ -149,36 +251,31 @@ export function ChatApp() {
               locked={chat.locked}
               max={MAX_MESSAGE_LENGTH}
               inputRef={inputRef}
+              searchEnabled={health.searchEnabled}
             />
-          </main>
-
-          <RightPanel
-            health={health}
-            onOpenMemory={() => setMemoryOpen(true)}
-            onPick={pick}
-            className="hidden shrink-0 xl:flex"
-          />
-        </div>
+          </div>
+        </main>
       </div>
 
-      {/* Painel de recursos como sobreposição em telas menores */}
-      {panelOpen && (
-        <div className="fixed inset-0 z-40 flex justify-end xl:hidden">
-          <div className="absolute inset-0 bg-black/60" onClick={() => setPanelOpen(false)} aria-hidden="true" />
-          <RightPanel
-            health={health}
-            onOpenMemory={() => {
-              setPanelOpen(false);
-              setMemoryOpen(true);
-            }}
-            onPick={pick}
-            onClose={() => setPanelOpen(false)}
-            className="relative max-w-sm !rounded-r-none"
-          />
-        </div>
-      )}
-
       <MemoryPanel open={memoryOpen} onClose={() => setMemoryOpen(false)} />
+    </div>
+  );
+}
+
+function OpeningSkeleton() {
+  return (
+    <div className="min-h-0 flex-1 overflow-hidden" role="status" aria-label="Abrindo conversa">
+      <div className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 pt-6 sm:px-6">
+        <div className="criso-skeleton ml-auto h-10 w-2/5 rounded-3xl" />
+        <div className="flex gap-3.5">
+          <div className="criso-skeleton h-7 w-7 shrink-0 rounded-full" />
+          <div className="flex-1 space-y-2.5 pt-1">
+            <div className="criso-skeleton h-3.5 w-full rounded" />
+            <div className="criso-skeleton h-3.5 w-11/12 rounded" />
+            <div className="criso-skeleton h-3.5 w-3/5 rounded" />
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

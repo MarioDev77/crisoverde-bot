@@ -110,6 +110,8 @@ export interface Conversation {
   updatedAt: number;
   messages: UiMessage[];
   loaded?: boolean;
+  /** O histórico desta conversa não pôde ser carregado do servidor (permite "Tentar de novo"). */
+  loadError?: boolean;
 }
 
 /** Resposta de GET /api/health (só os campos que a interface usa). */

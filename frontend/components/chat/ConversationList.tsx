@@ -1,8 +1,210 @@
 "use client";
-import { useState } from "react";
-import { Loader2, MessageSquare, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+
+import { useRef, useState, type ReactNode } from "react";
+import { Bookmark, BookmarkCheck, Loader2, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { useDismiss } from "@/hooks/useDismiss";
 import { dayGroup, formatWhen, type DayGroup } from "@/lib/format";
 import type { Conversation } from "@/lib/types";
-interface Props { conversations:Conversation[]; activeId:string|null; pendingId:string|null; onSelect:(id:string)=>void; onRename:(id:string,title:string)=>void; onRemove:(id:string)=>void; filtering:boolean; }
-const ORDER:DayGroup[]=["Hoje","Ontem","Anteriores"];
-export function ConversationList({conversations,activeId,pendingId,onSelect,onRename,onRemove,filtering}:Props){const [menu,setMenu]=useState<string|null>(null);if(!conversations.length)return <p className="px-3 py-4 text-xs leading-relaxed text-criso-faint">{filtering?"Nenhuma conversa encontrada.":"Suas conversas aparecem aqui. Clique em Novo chat para começar."}</p>;const now=Date.now();const groups=ORDER.map(label=>({label,items:conversations.filter(c=>dayGroup(c.updatedAt,now)===label)})).filter(g=>g.items.length);return <div className="space-y-3">{groups.map(g=><div key={g.label}><p className="px-3 pb-1 text-[11px] font-medium uppercase tracking-wide text-criso-faint">{g.label}</p><ul className="space-y-0.5">{g.items.map(c=><li key={c.id} className="group relative flex items-center"><button onClick={()=>onSelect(c.id)} aria-current={c.id===activeId?"page":undefined} className={`flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2 text-left ${c.id===activeId?"bg-criso-raised":"hover:bg-criso-surface"}`}>{pendingId===c.id?<Loader2 size={16} className="animate-spin text-criso-accent"/>:<MessageSquare size={16} className="text-criso-accent/80"/>}<span className="min-w-0 flex-1"><span className="block truncate text-sm text-criso-text">{c.title}</span><span className="block truncate text-xs text-criso-faint">{formatWhen(c.updatedAt,now)}</span></span></button><button onClick={()=>setMenu(v=>v===c.id?null:c.id)} className="rounded-lg p-1.5 text-criso-muted hover:bg-criso-raised" aria-label="Opções da conversa"><MoreHorizontal size={16}/></button>{menu===c.id&&<div className="absolute right-1 top-10 z-20 w-36 rounded-xl border border-criso-line bg-criso-panel p-1 shadow-xl"><button onClick={()=>{setMenu(null);const title=window.prompt("Novo título",c.title);if(title?.trim())onRename(c.id,title.trim());}} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-xs hover:bg-criso-surface"><Pencil size={14}/> Renomear</button><button onClick={()=>{setMenu(null);if(window.confirm("Excluir esta conversa?"))onRemove(c.id);}} className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-xs text-criso-danger hover:bg-criso-surface"><Trash2 size={14}/> Excluir</button></div>}</li>)}</ul></div>)}</div>}
+
+interface Props {
+  conversations: Conversation[];
+  activeId: string | null;
+  pendingId: string | null;
+  favorites: Set<string>;
+  onSelect: (id: string) => void;
+  onRename: (id: string, title: string) => void;
+  onRemove: (id: string) => void;
+  onToggleFavorite: (id: string) => void;
+  /** "sidebar": linhas compactas. "page": linhas maiores, com data, para as telas Histórico/Favoritos. */
+  variant?: "sidebar" | "page";
+  /** Agrupa por Hoje / Ontem / Anteriores. */
+  grouped?: boolean;
+  empty?: ReactNode;
+}
+
+const ORDER: DayGroup[] = ["Hoje", "Ontem", "Anteriores"];
+const MENU_W = 176;
+const MENU_H = 136;
+
+export function ConversationList({
+  conversations,
+  activeId,
+  pendingId,
+  favorites,
+  onSelect,
+  onRename,
+  onRemove,
+  onToggleFavorite,
+  variant = "sidebar",
+  grouped = false,
+  empty,
+}: Props) {
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const menuRef = useRef<HTMLDivElement>(null);
+  useDismiss(menuRef, !!menu, () => setMenu(null));
+
+  if (!conversations.length) return <>{empty}</>;
+
+  const page = variant === "page";
+  const now = Date.now();
+  const menuConv = menu ? conversations.find((c) => c.id === menu.id) : null;
+
+  function openMenu(id: string, el: HTMLElement) {
+    if (menu?.id === id) return setMenu(null);
+    const r = el.getBoundingClientRect();
+    const below = r.bottom + 4 + MENU_H < window.innerHeight;
+    setMenu({
+      id,
+      x: Math.max(8, Math.min(r.right - MENU_W, window.innerWidth - MENU_W - 8)),
+      y: below ? r.bottom + 4 : Math.max(8, r.top - 4 - MENU_H),
+    });
+  }
+
+  function commitRename(c: Conversation) {
+    const title = draft.trim();
+    setRenaming(null);
+    if (title && title !== c.title) onRename(c.id, title);
+  }
+
+  function row(c: Conversation) {
+    const active = c.id === activeId;
+    const fav = favorites.has(c.id);
+
+    if (renaming === c.id) {
+      return (
+        <li key={c.id} className="px-1 py-0.5">
+          <input
+            autoFocus
+            value={draft}
+            maxLength={120}
+            onChange={(e) => setDraft(e.target.value)}
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={() => commitRename(c)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") commitRename(c);
+              if (e.key === "Escape") setRenaming(null);
+            }}
+            aria-label="Novo título da conversa"
+            className="h-9 w-full rounded-lg border border-criso-accent bg-criso-bg px-3 text-sm text-criso-text outline-none ring-2 ring-criso-accent/20"
+          />
+        </li>
+      );
+    }
+
+    return (
+      <li key={c.id} className="group relative">
+        <button
+          onClick={() => onSelect(c.id)}
+          aria-current={active ? "page" : undefined}
+          className={`flex w-full min-w-0 items-center gap-2 rounded-lg text-left transition-colors ${
+            page ? "px-4 py-3 pr-12" : "h-9 px-3 pr-9"
+          } ${active ? "bg-criso-soft text-criso-text" : "text-criso-text/90 hover:bg-criso-raised"}`}
+        >
+          {pendingId === c.id && <Loader2 size={14} className="shrink-0 animate-spin text-criso-accent" aria-label="Respondendo" />}
+          <span className="min-w-0 flex-1">
+            <span className={`block truncate ${page ? "text-[15px]" : "text-sm"} ${active ? "font-medium" : ""}`}>{c.title}</span>
+            {page && <span className="mt-0.5 block text-[13px] text-criso-muted">{formatWhen(c.updatedAt, now)}</span>}
+          </span>
+        </button>
+        {fav && (
+          <BookmarkCheck
+            size={14}
+            aria-label="Favorita"
+            className={`pointer-events-none absolute top-1/2 -translate-y-1/2 text-criso-accent transition-opacity group-hover:opacity-0 ${page ? "right-4" : "right-3"}`}
+          />
+        )}
+        <button
+          onMouseDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onClick={(e) => openMenu(c.id, e.currentTarget)}
+          aria-label={`Opções de ${c.title}`}
+          aria-haspopup="menu"
+          aria-expanded={menu?.id === c.id}
+          className={`absolute top-1/2 -translate-y-1/2 rounded-md p-1.5 text-criso-muted transition-opacity hover:bg-criso-line/60 hover:text-criso-text focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 ${
+            menu?.id === c.id ? "opacity-100" : "opacity-0"
+          } ${page ? "right-2" : "right-1"}`}
+        >
+          <MoreHorizontal size={16} />
+        </button>
+      </li>
+    );
+  }
+
+  const list = grouped
+    ? ORDER.map((label) => ({ label, items: conversations.filter((c) => dayGroup(c.updatedAt, now) === label) })).filter(
+        (g) => g.items.length
+      )
+    : [{ label: "", items: conversations }];
+
+  return (
+    <>
+      <div className={grouped ? "space-y-6" : ""}>
+        {list.map((g) => (
+          <section key={g.label || "all"}>
+            {g.label && <h3 className="px-4 pb-1.5 text-[13px] font-medium text-criso-muted">{g.label}</h3>}
+            <ul className="space-y-0.5">{g.items.map(row)}</ul>
+          </section>
+        ))}
+      </div>
+
+      {menu && menuConv && (
+        <div
+          ref={menuRef}
+          role="menu"
+          style={{ left: menu.x, top: menu.y, width: MENU_W }}
+          className="animate-criso-pop fixed z-[60] rounded-xl border border-criso-line bg-criso-surface p-1 shadow-lg"
+        >
+          {!menuConv.id.startsWith("local_") && (
+            <MenuItem
+              icon={favorites.has(menuConv.id) ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}
+              onClick={() => {
+                onToggleFavorite(menuConv.id);
+                setMenu(null);
+              }}
+            >
+              {favorites.has(menuConv.id) ? "Remover dos favoritos" : "Favoritar"}
+            </MenuItem>
+          )}
+          <MenuItem
+            icon={<Pencil size={15} />}
+            onClick={() => {
+              setDraft(menuConv.title);
+              setRenaming(menuConv.id);
+              setMenu(null);
+            }}
+          >
+            Renomear
+          </MenuItem>
+          <MenuItem
+            danger
+            icon={<Trash2 size={15} />}
+            onClick={() => {
+              const id = menuConv.id;
+              setMenu(null);
+              if (window.confirm("Excluir esta conversa? Esta ação não pode ser desfeita.")) onRemove(id);
+            }}
+          >
+            Excluir
+          </MenuItem>
+        </div>
+      )}
+    </>
+  );
+}
+
+function MenuItem({ icon, danger, onClick, children }: { icon: ReactNode; danger?: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      role="menuitem"
+      onClick={onClick}
+      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-criso-raised ${
+        danger ? "text-criso-danger" : "text-criso-text"
+      }`}
+    >
+      {icon}
+      {children}
+    </button>
+  );
+}

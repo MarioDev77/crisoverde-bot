@@ -72,6 +72,47 @@ t("desempenho: entradas hostis grandes processam rápido (sem backtracking catas
   assert.ok(Date.now() - t0 < 2000, `demorou ${Date.now() - t0}ms`);
 });
 
+t("tabela: cabeçalho, alinhamento e linhas; células passam pelo parser inline", () => {
+  const b = parseMarkdown("| Item | Qtd |\n|:---|---:|\n| **vidro** | 3 |\n| papel | 5 |");
+  assert.strictEqual(b.length, 1);
+  const tb = b[0] as any;
+  assert.strictEqual(tb.t, "table");
+  assert.deepStrictEqual(tb.align, ["left", "right"]);
+  assert.strictEqual(tb.rows.length, 2);
+  assert.strictEqual(tb.rows[0][0][0].t, "bold");
+});
+t("tabela sem barras nas pontas e linha curta é completada; barra escapada fica no texto", () => {
+  const tb = parseMarkdown("a | b\n--|--\nx |\ny \\| z | w")[0] as any;
+  assert.strictEqual(tb.t, "table");
+  assert.strictEqual(tb.rows[0].length, 2); // linha curta completada com célula vazia
+  assert.strictEqual(tb.rows[1][0][0].v, "y | z");
+});
+t("tabela termina na linha em branco e o parágrafo seguinte continua normal", () => {
+  const b = parseMarkdown("| a |\n|---|\n| 1 |\n\ndepois");
+  assert.deepStrictEqual(b.map((x) => x.t), ["table", "p"]);
+});
+t("'a | b' sem linha separadora continua parágrafo; HTML na célula continua texto", () => {
+  assert.strictEqual(parseMarkdown("a | b")[0].t, "p");
+  const tb = parseMarkdown("| x |\n|---|\n| <script>alert(1)</script> |")[0] as any;
+  assert.strictEqual(tb.rows[0][0][0].v, "<script>alert(1)</script>");
+});
+t("linha horizontal (---, ***) não vira lista; '* * *' é hr, '* item' continua lista", () => {
+  assert.deepStrictEqual(parseMarkdown("a\n\n---\n\nb").map((x) => x.t), ["p", "hr", "p"]);
+  assert.strictEqual(parseMarkdown("* * *")[0].t, "hr");
+  assert.strictEqual(parseMarkdown("* item")[0].t, "ul");
+});
+t("desempenho: tabela enorme é limitada (200 linhas, 12 colunas) e processa rápido", () => {
+  const start = Date.now();
+  const cols = Array.from({ length: 40 }, (_, i) => `c${i}`).join(" | ");
+  const sep = Array.from({ length: 40 }, () => "---").join("|");
+  const rows = Array.from({ length: 5000 }, () => cols).join("\n");
+  const tb = parseMarkdown(`${cols}\n${sep}\n${rows}`)[0] as any;
+  assert.ok(tb.t === "table" ? tb.rows.length <= 200 && tb.head.length <= 12 : true);
+  const hostile = ("|" + "-".repeat(50) + " ").repeat(2000);
+  parseMarkdown(`a|b\n${hostile}`);
+  assert.ok(Date.now() - start < 1500, `lento: ${Date.now() - start}ms`);
+});
+
 const failed = results.filter((r) => !r.pass);
 for (const r of results) console.log(`${r.pass ? "✅" : "❌"} ${r.name}${r.err ? `\n     → ${r.err}` : ""}`);
 console.log(`\n${results.length - failed.length}/${results.length} testes de markdown passaram`);

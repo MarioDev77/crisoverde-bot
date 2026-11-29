@@ -6,7 +6,8 @@
  *
  * Suporta: blocos de código (```lang), títulos (#), listas (-, *, 1.), citações (>),
  * parágrafos, e inline: `código`, **negrito**, *itálico*, [texto](https://link), URL solta.
- * Não suporta (de propósito): HTML, tabelas, imagens, listas aninhadas.
+ * Também: tabelas simples (| a | b |) e linha horizontal (---).
+ * Não suporta (de propósito): HTML, imagens, listas aninhadas.
  */
 
 export type Inline =
@@ -23,6 +24,8 @@ export type Block =
   | { t: "ul"; items: Inline[][] }
   | { t: "ol"; items: Inline[][] }
   | { t: "quote"; lines: Inline[][] }
+  | { t: "hr" }
+  | { t: "table"; head: Inline[][]; align: ("left" | "center" | "right")[]; rows: Inline[][][] }
   | { t: "p"; lines: Inline[][] };
 
 // Ordem das alternativas = prioridade. Tudo limitado a uma linha e com tamanhos máximos.
@@ -64,6 +67,26 @@ const HEADING = /^\s{0,3}(#{1,4})\s+(.+?)\s*#*\s*$/;
 const UL = /^\s*[-*•]\s+(.+)$/;
 const OL = /^\s*\d{1,3}[.)]\s+(.+)$/;
 const QUOTE = /^\s*>\s?(.*)$/;
+const HR = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
+const TABLE_SEP = /^\s*\|?\s*:?-{1,40}:?\s*(?:\|\s*:?-{1,40}:?\s*)*\|?\s*$/;
+
+// Limites contra tabelas gigantes (cada célula passa por parseInline).
+const MAX_TABLE_COLS = 12;
+const MAX_TABLE_ROWS = 200;
+
+/** Divide uma linha de tabela em células, ignorando as barras das pontas e `\|` escapado. */
+function splitRow(line: string): string[] {
+  let t = line.trim();
+  if (t.startsWith("|")) t = t.slice(1);
+  if (t.endsWith("|") && !t.endsWith("\\|")) t = t.slice(0, -1);
+  return t.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+}
+
+function alignOf(cell: string): "left" | "center" | "right" {
+  const l = cell.startsWith(":");
+  const r = cell.endsWith(":");
+  return l && r ? "center" : r ? "right" : "left";
+}
 
 export function parseMarkdown(text: string): Block[] {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
@@ -90,6 +113,27 @@ export function parseMarkdown(text: string): Block[] {
     }
 
     if (!line.trim()) { flushPara(); continue; }
+
+    // tabela: linha de cabeçalho com "|" seguida da linha separadora (|---|---|)
+    if (line.includes("|") && i + 1 < lines.length && lines[i + 1].includes("-") && TABLE_SEP.test(lines[i + 1])) {
+      const head = splitRow(line).slice(0, MAX_TABLE_COLS);
+      const sep = splitRow(lines[i + 1]).slice(0, MAX_TABLE_COLS);
+      if (head.length === sep.length && head.length >= 1) {
+        flushPara();
+        const rows: Inline[][][] = [];
+        let j = i + 2;
+        while (j < lines.length && lines[j].trim() && lines[j].includes("|") && rows.length < MAX_TABLE_ROWS) {
+          const cells = splitRow(lines[j]);
+          rows.push(head.map((_, c) => parseInline(cells[c] ?? "")));
+          j++;
+        }
+        blocks.push({ t: "table", head: head.map((c) => parseInline(c)), align: sep.map(alignOf), rows });
+        i = j - 1;
+        continue;
+      }
+    }
+
+    if (HR.test(line)) { flushPara(); blocks.push({ t: "hr" }); continue; }
 
     const h = line.match(HEADING);
     if (h) { flushPara(); blocks.push({ t: "heading", level: h[1].length, inline: parseInline(h[2]) }); continue; }
