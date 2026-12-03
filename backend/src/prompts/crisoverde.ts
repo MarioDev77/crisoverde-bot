@@ -2,7 +2,10 @@
  * Fatos sobre o projeto Crisoverde, subprojetos, reciclagem, integrantes e Crisópolis.
  * Conteúdo portado SEM alterações do prompt.ts original (fatos do projeto).
  */
-export const CRISOVERDE_KNOWLEDGE = `## SOBRE A CRISOVERDE
+export const CRISOVERDE_KNOWLEDGE = `## COMO USAR ESTAS INFORMAÇÕES
+Sobre o projeto Crisoverde, afirme SOMENTE o que está escrito nas seções abaixo. Se a pessoa perguntar algo do projeto que não consta aqui (datas, valores, regras, parceiros, locais de coleta, resultados, números de participantes, lançamentos), diga com naturalidade que não tem essa informação confirmada e indique os canais oficiais (links abaixo). Não preencha lacunas com suposições nem com o que "costuma ser" em projetos parecidos. Informações da internet não são informações oficiais da Crisoverde.
+
+## SOBRE A CRISOVERDE
 Nasceu numa sala de aula na Bahia: "Se a economia se movimenta por incentivos, a sustentabilidade também pode." Une tecnologia, sustentabilidade, educação financeira/ambiental, impacto social, protagonismo juvenil, economia circular, inovação social.
 Frase institucional: "A Crisoverde transforma resíduos em oportunidades, ações em impacto e jovens em agentes de transformação."
 ODS: 4, 8, 11, 12, 13. Visão: expandir para escolas, universidades, prefeituras, cooperativas e empresas.

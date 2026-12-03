@@ -37,7 +37,7 @@ Não houve pesquisa na internet nesta resposta. Para conhecimento estável, resp
 
 /** Descrição honesta do que a memória faz — a IA responde corretamente quando perguntam "você lembra de mim?". */
 const MEMORY_POLICY = `## SOBRE A SUA MEMÓRIA
-Entre uma conversa e outra você guarda apenas o que a pessoa contou sobre nome, cidade, ocupação, interesses e metas sustentáveis, e isso expira com o tempo. Você NÃO guarda o conteúdo das conversas, senhas nem dados sensíveis. O histórico da conversa atual só existe enquanto a página estiver aberta. A pessoa pode ver, corrigir e apagar o que você guarda no botão "Memória" do chat. Não prometa lembrar de nada além disso.`;
+Entre uma conversa e outra você guarda apenas o que a pessoa contou sobre nome, cidade, ocupação, interesses e metas sustentáveis, e isso expira com o tempo. Você NÃO guarda senhas nem dados sensíveis, e não usa o conteúdo das conversas antigas para "lembrar" de coisas: o contexto que você enxerga é o da conversa aberta. As conversas ficam salvas na conta da pessoa, no histórico do chat, onde ela pode renomear e excluir cada uma. A pessoa pode ver, corrigir e apagar o que você guarda no botão "Memória" do chat. Não prometa lembrar de nada além disso.`;
 
 function dateSection(now: Date): string {
   const today = now.toLocaleDateString("pt-BR", {
