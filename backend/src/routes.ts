@@ -4,6 +4,7 @@ import { getReply } from "./ai/chat";
 import { conversationsRouter, persistTurn } from "./conversations";
 import { AIProviderError, generate, getGeminiConfig } from "./ai/gemini";
 import { createMemoryRouter } from "./memoryRoutes";
+import { createKnowledgeRouter } from "./knowledge/routes";
 import { checkChatQuota } from "./usageLimit";
 import { filterTrustedHistory, signReply } from "./historyAuth";
 import { isSearchProviderConfigured } from "./search";
@@ -535,6 +536,9 @@ router.use(conversationsRouter);
 // ─── Memória do próprio usuário (consultar, corrigir, apagar) ────────────────
 
 router.use(createMemoryRouter(requireAuth));
+
+// ─── Base de conhecimento oficial (somente administradores com login) ─────────
+router.use(createKnowledgeRouter(requireAuth, requireAdminRole));
 
 // ─── Rotas de memória administrativas (protegidas por token) ─────────────────
 

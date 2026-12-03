@@ -33,9 +33,9 @@ async function main() {
     assert.ok(base.includes('Prefira "não tenho certeza"'));
   });
   t("projeto: só afirma o que consta na base e indica canais oficiais", () => {
-    assert.ok(base.includes("afirme SOMENTE o que está escrito nas seções abaixo"));
+    assert.ok(base.includes("afirme SOMENTE o que está escrito na BASE DE CONHECIMENTO OFICIAL abaixo"));
     assert.ok(base.includes("Informações da internet não são informações oficiais da Crisoverde"));
-    assert.ok(base.indexOf("COMO USAR ESTAS INFORMAÇÕES") < base.indexOf("## SUBPROJETOS"));
+    assert.ok(base.indexOf("COMO USAR ESTAS INFORMAÇÕES") < base.indexOf("## BASE DE CONHECIMENTO OFICIAL DA CRISOVERDE"));
   });
   t("fatos do projeto preservados (valor da Crisomoeda, fundador, emancipação)", () => {
     assert.ok(base.includes("R$0,25") && base.includes("Eduardo Soares") && base.includes("12/03/1962"));

@@ -7,6 +7,7 @@ import { buildMemoryContext } from "../memory";
 import { logger } from "../logger";
 import { isSearchProviderConfigured, needsWebSearch, webSearch } from "../search";
 import { buildSystemPrompt, SearchStatus } from "../prompts";
+import { getKnowledgeForConversation } from "../knowledge/store";
 import { generate, GenerateResult, GeminiTurn } from "./gemini";
 import { sanitizeHistory, selectHistory, toTurns } from "./context";
 
@@ -80,7 +81,11 @@ export async function getReply(
   }
 
   const trimmedHistory = selectHistory(sanitizeHistory(history));
-  const systemInstruction = buildSystemPrompt({ memoryContext, searchStatus });
+  // Base de conhecimento oficial (editável): itens fixos + os que têm relação com o assunto atual
+  // (mensagem de agora + a última fala da pessoa, para perguntas de continuação como "e como ganho?").
+  const lastUserTurn = [...trimmedHistory].reverse().find((m) => m.role === "user")?.content ?? "";
+  const knowledge = await getKnowledgeForConversation(`${userMessage.slice(0, 4000)}\n${lastUserTurn}`);
+  const systemInstruction = buildSystemPrompt({ memoryContext, searchStatus, knowledge });
   const turns = toTurns(trimmedHistory, finalUserText, attachmentParts);
 
   logger.debug("Enviando para Gemini", {

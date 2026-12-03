@@ -1,5 +1,6 @@
 import { IDENTITY_PROMPT } from "./identity";
-import { CRISOVERDE_KNOWLEDGE } from "./crisoverde";
+import { KNOWLEDGE_RULES } from "./crisoverde";
+import { renderDefaultKnowledge } from "../knowledge/core";
 import { DEVELOPER_PROMPT } from "./developer";
 import { SAFETY_PROMPT } from "./safety";
 
@@ -16,6 +17,11 @@ export type SearchStatus = "provided" | "unavailable" | "failed" | "not_needed";
 export interface PromptContext {
   /** Bloco já formatado por buildMemoryContext() (pode ser vazio). */
   memoryContext?: string;
+  /**
+   * Base de conhecimento oficial já selecionada e formatada (knowledge/store.ts). Sem ela, usa os itens
+   * iniciais embutidos (reserva) — assim testes, avaliação offline e falha de banco seguem funcionando.
+   */
+  knowledge?: string;
   searchStatus: SearchStatus;
   now?: Date;
 }
@@ -60,7 +66,8 @@ export function buildSystemPrompt(ctx: PromptContext): string {
     SAFETY_PROMPT,
     dateSection(ctx.now ?? new Date()),
     searchSection(ctx.searchStatus),
-    CRISOVERDE_KNOWLEDGE,
+    KNOWLEDGE_RULES,
+    ctx.knowledge ?? renderDefaultKnowledge(),
     DEVELOPER_PROMPT,
   ];
 

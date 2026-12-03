@@ -123,3 +123,8 @@ DATABASE_URL=postgresql://... npm run test:e2e   # sobe o servidor real + Gemini
 ## CRISO.AI — chat atualizado
 
 As funcionalidades de histórico persistente, anexos multimodais, ditado por voz e modos de resposta estão descritas em `docs/redesign/FASE-4-IMPLEMENTADA.md`. Para diagnosticar HTTP 503 e reduzir a latência no backend Railway, consulte `docs/DEPLOY-RAILWAY-503.md`.
+
+## Base de conhecimento da Crisoverde
+
+O conhecimento oficial da CRISO.AI sobre o projeto fica no banco e é editável por administradores, sem mexer no código:
+`docs/BASE-DE-CONHECIMENTO.md`.

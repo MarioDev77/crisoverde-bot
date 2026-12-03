@@ -31,6 +31,7 @@ import { logger } from "./logger";
 import { initDB } from "./memory";
 import { initSecurityDB } from "./security";
 import { initAuthDB } from "./auth";
+import { initKnowledgeDB } from "./knowledge/store";
 import { checkModelAvailable, getGeminiConfig } from "./ai/gemini";
 import {
   ipExtractor,
@@ -177,6 +178,14 @@ async function bootstrap() {
   } catch (err) {
     logger.error("Erro ao inicializar auth tables: " + err);
     process.exit(1); // sem tabela de usuários, login/cadastro não funcionam — melhor falhar cedo
+  }
+
+  try {
+    await initKnowledgeDB();
+    logger.info("PostgreSQL: base de conhecimento pronta ✅");
+  } catch (err) {
+    // Não mata o servidor: sem o banco, a assistente usa os itens iniciais embutidos (reserva).
+    logger.error("Erro ao inicializar a base de conhecimento (usando reserva embutida): " + err);
   }
 
   // Verificação não fatal: só avisa nos logs se o modelo/chave não forem reconhecidos.
