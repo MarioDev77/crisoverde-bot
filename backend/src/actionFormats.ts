@@ -83,6 +83,7 @@ export async function generateDesignedReportPdf(title: string, content: string):
   const isCity = /cidade|urbano|mobilidade|transporte|moradia/.test(subject);
   const accent = isOcean ? "#218F99" : isCity ? "#6C9C67" : colors.leaf;
   const stripMarkdown = (value: string) => value
+    .replace(/^#{1,6}\s+/, "")
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, "$1 — $2")
     .replace(/[*_~`]/g, "")
@@ -115,9 +116,9 @@ export async function generateDesignedReportPdf(title: string, content: string):
   document.font("Helvetica-Bold").fontSize(11).fillColor("#BCE7CC").text("CRISO.AI  ·  CADERNO DE PESQUISA", margin, 82, { characterSpacing: 1.2 });
   document.font("Helvetica-Bold").fontSize(30).fillColor("#FFFFFF").text(normalizedTitle, margin, 267, { width: contentWidth, height: 112, ellipsis: true, lineGap: 5 });
   document.moveTo(margin, 378).lineTo(margin + 64, 378).lineWidth(3).strokeColor(accent).stroke();
-  const firstParagraph = content.split(/\r?\n/).map(stripMarkdown).find((line) => line.length > 45) || "Uma visão clara, prática e fundamentada para compreender desafios e caminhos de transformação.";
+  const firstParagraph = content.split(/\r?\n/).filter((line) => !/^\s*#{1,6}\s/.test(line)).map(stripMarkdown).find((line) => line.length > 45) || "Uma visão clara, prática e fundamentada para compreender desafios e caminhos de transformação.";
   document.font("Helvetica").fontSize(13).fillColor("#E3EEE7").text(firstParagraph.slice(0, 360), margin, 401, { width: contentWidth * 0.72, height: 92, lineGap: 5, ellipsis: true });
-  document.font("Helvetica").fontSize(10).fillColor("#BCE7CC").text(`Pesquisa preparada em ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" }).format(new Date())}`, margin, pageHeight - 86);
+  document.font("Helvetica").fontSize(10).fillColor("#BCE7CC").text(`Pesquisa preparada em ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" }).format(new Date())}`, margin + 112, pageHeight - 86, { width: contentWidth - 112, height: 14, lineBreak: false });
   document.restore();
 
   document.addPage({ margin });
@@ -132,7 +133,7 @@ export async function generateDesignedReportPdf(title: string, content: string):
   document.moveDown(0.6);
 
   const ensureSpace = (height: number) => {
-    if (document.y + height > pageHeight - 100) { document.addPage({ margin }); drawRunningHeader(); }
+    if (document.y + height > pageHeight - 165) { document.addPage({ margin }); drawRunningHeader(); }
   };
   const parseTableRow = (line: string) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => stripMarkdown(cell));
   const lines = content.split(/\r?\n/);
@@ -165,7 +166,8 @@ export async function generateDesignedReportPdf(title: string, content: string):
     }
     const heading = raw.match(/^(#{2,3})\s+(.+)$/);
     if (heading) {
-      ensureSpace(52);
+      // Keep the heading with room for the first paragraph/list item that follows it.
+      ensureSpace(150);
       document.moveDown(0.55);
       document.rect(margin, document.y + 2, 4, heading[1].length === 2 ? 22 : 17).fill(accent);
       document.font("Helvetica-Bold").fontSize(heading[1].length === 2 ? 17 : 12).fillColor(colors.forest).text(stripMarkdown(heading[2]), margin + 13, document.y, { width: contentWidth - 13, lineGap: 3 });
