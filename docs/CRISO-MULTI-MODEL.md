@@ -18,7 +18,7 @@ O roteador só tenta modelos configurados e compatíveis com a tarefa. Erros tem
 
 ## Política de custos
 
-`AI_ALLOW_PAID_MODELS=false` é o padrão seguro. Um modelo com preço pago ou desconhecido fica bloqueado; a exceção é o endpoint explícito gratuito `openrouter/free` (ainda sujeito aos limites e disponibilidade definidos pela OpenRouter) e o Gemini já existente, mantido para não desativar o serviço atual. `AI_ALLOW_PAID_MODELS=true` permite os modelos pagos/desconhecidos e os recursos de inferência, classificação e embeddings da Cloudflare. Só habilite após revisar preços, cotas e forma de cobrança da conta.
+`AI_ALLOW_PAID_MODELS=false` é o padrão seguro. Um modelo com preço pago ou desconhecido fica bloqueado; a exceção é o endpoint explícito gratuito `openrouter/free` (ainda sujeito aos limites e disponibilidade definidos pela OpenRouter) e o Gemini já existente, mantido para não desativar o serviço atual. Para liberar apenas um fornecedor, use `AI_ALLOW_PAID_GROQ=true`, `AI_ALLOW_PAID_OPENROUTER=true`, `AI_ALLOW_PAID_NVIDIA=true` ou `AI_ALLOW_PAID_CLOUDFLARE=true`; a chave global `AI_ALLOW_PAID_MODELS=true` libera todos. Classificação e embeddings Cloudflare também seguem a autorização específica da Cloudflare. Só habilite após revisar preços, cotas e forma de cobrança da conta.
 
 O adaptador registra custo reportado pela API ou estima Groq quando há contagem de tokens e preço configurado no catálogo. Ausência de custo significa desconhecido, nunca zero. As métricas legadas do Gemini continuam usando `TOKEN_PRICE_INPUT_PER_MTOK` e `TOKEN_PRICE_OUTPUT_PER_MTOK`.
 
@@ -32,7 +32,7 @@ Configure as variáveis no ambiente do backend (Railway), nunca no Vercel/fronte
 | OpenRouter | `OPENROUTER_API_KEY`, opcional `OPENROUTER_MODEL` |
 | NVIDIA NIM | `NVIDIA_API_KEY`, opcional `NVIDIA_MODEL`, `NVIDIA_BASE_URL` |
 | Cloudflare | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, modelos opcionais `CLOUDFLARE_CHAT_MODEL`, `CLOUDFLARE_CLASSIFIER_MODEL`, `CLOUDFLARE_EMBEDDING_MODEL` |
-| Política | `AI_ALLOW_PAID_MODELS=false`, `AI_DEFAULT_PROVIDER=groq`, `AI_PROVIDER_PRIORITY=groq,openrouter,nvidia,gemini,cloudflare`, `AI_MAX_RETRIES=2`, `AI_PROVIDER_TIMEOUT_MS=25000`, `AI_CLASSIFIER_PROVIDER=local` |
+| Política | `AI_ALLOW_PAID_MODELS=false`, `AI_ALLOW_PAID_GROQ=false`, `AI_ALLOW_PAID_OPENROUTER=false`, `AI_ALLOW_PAID_NVIDIA=false`, `AI_ALLOW_PAID_CLOUDFLARE=false`, `AI_DEFAULT_PROVIDER=groq`, `AI_PROVIDER_PRIORITY=groq,openrouter,nvidia,gemini,cloudflare`, `AI_MAX_RETRIES=2`, `AI_PROVIDER_TIMEOUT_MS=25000`, `AI_CLASSIFIER_PROVIDER=local` |
 
 O catálogo e o teste seguro de credencial estão no painel administrativo em **Provedores de IA**. Groq/OpenRouter usam endpoint de catálogo para teste; Cloudflare consulta metadados de modelos; NVIDIA só faz uma geração de teste se o modelo estiver liberado pela política. O detalhe do teste nunca retorna headers/chaves nem o corpo bruto de erros do fornecedor.
 

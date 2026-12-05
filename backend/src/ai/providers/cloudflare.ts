@@ -14,7 +14,7 @@ function config() {
   };
 }
 
-function isPaidAllowed(): boolean { return process.env.AI_ALLOW_PAID_MODELS === "true"; }
+function isPaidAllowed(): boolean { return process.env.AI_ALLOW_PAID_MODELS === "true" || process.env.AI_ALLOW_PAID_CLOUDFLARE === "true"; }
 
 /** Embeddings dedicados da Workers AI. Não os usa para RAG até existir índice vetorial com isolamento. */
 export async function createCloudflareEmbeddings(input: string | string[], signal?: AbortSignal): Promise<number[][]> {

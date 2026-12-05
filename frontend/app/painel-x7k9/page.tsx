@@ -16,7 +16,7 @@ import type {
 } from "@/lib/types";
 
 type AIProvider = { provider: string; modelId: string; configured: boolean; status: string; priceKind: string; allowedByCostPolicy: boolean; capabilities: { text: boolean; vision: boolean; streaming: boolean; json: boolean; embeddings: boolean } };
-type AIProvidersStatus = { defaultProvider: string; allowPaidModels: boolean; maxRetries: number; providers: AIProvider[] };
+type AIProvidersStatus = { defaultProvider: string; allowPaidModels: boolean; paidProvidersAllowed: string[]; maxRetries: number; providers: AIProvider[] };
 
 type Range = "weekly" | "monthly";
 
@@ -112,7 +112,7 @@ export default function AdminDashboardPage() {
         <section className="card space-y-4 p-4" aria-labelledby="ai-providers-heading">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div><h2 id="ai-providers-heading" className="font-display text-sm font-semibold">Provedores de IA</h2>
-              <p className="mt-1 text-xs text-ink/55">Padrão: {aiProviders.defaultProvider} · modelos pagos {aiProviders.allowPaidModels ? "liberados" : "bloqueados"} · até {aiProviders.maxRetries} tentativas de fallback</p></div>
+              <p className="mt-1 text-xs text-ink/55">Padrão: {aiProviders.defaultProvider} · pagos {aiProviders.allowPaidModels ? "liberados globalmente" : aiProviders.paidProvidersAllowed.length ? `liberados: ${aiProviders.paidProvidersAllowed.join(", ")}` : "bloqueados"} · até {aiProviders.maxRetries} tentativas de fallback</p></div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {aiProviders.providers.map((provider) => (

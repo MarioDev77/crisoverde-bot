@@ -7,7 +7,8 @@ export type { AIProviderId, AITask, ModelRecord } from "./contracts";
 const day = "2026-12-05";
 const textCapabilities: ModelCapabilities = { text: true, vision: false, streaming: true, json: false, tools: false, embeddings: false };
 const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,179}$/;
-const paidAllowed = () => process.env.AI_ALLOW_PAID_MODELS === "true";
+const paidAllowed = (provider?: AIProviderId) => process.env.AI_ALLOW_PAID_MODELS === "true"
+  || (!!provider && process.env[`AI_ALLOW_PAID_${provider.toUpperCase()}`] === "true");
 const configuredRetries = () => {
   const parsed = Number.parseInt(process.env.AI_MAX_RETRIES || "2", 10);
   return Number.isFinite(parsed) ? Math.min(MAX_FALLBACK_ATTEMPTS - 1, Math.max(0, parsed)) : 2;
@@ -15,18 +16,18 @@ const configuredRetries = () => {
 const envModel = (name: string, fallback: string) => (process.env[name] || fallback).trim();
 const envKey = (name: string) => (process.env[name] || "").trim();
 
-function status(configured: boolean, priceKind: ModelRecord["priceKind"], capabilities: ModelCapabilities): ModelRecord["status"] {
+function status(provider: AIProviderId, configured: boolean, priceKind: ModelRecord["priceKind"], capabilities: ModelCapabilities): ModelRecord["status"] {
   if (!capabilities.text) return "unsupported";
   if (!configured) return "missing_credentials";
-  if (priceKind !== "free" && !paidAllowed()) return "blocked_paid";
+  if (priceKind !== "free" && !paidAllowed(provider)) return "blocked_paid";
   return "ready";
 }
 
 function record(input: Omit<ModelRecord, "allowedByCostPolicy" | "status">): ModelRecord {
-  const allowedByCostPolicy = input.priceKind === "free" || paidAllowed() || input.provider === "gemini";
+  const allowedByCostPolicy = input.priceKind === "free" || paidAllowed(input.provider) || input.provider === "gemini";
   const modelStatus = input.provider === "gemini" && input.configured
     ? "ready"
-    : status(input.configured, input.priceKind, input.capabilities);
+    : status(input.provider, input.configured, input.priceKind, input.capabilities);
   return { ...input, allowedByCostPolicy, status: modelStatus };
 }
 
@@ -195,6 +196,7 @@ export function getAIProviderStatus() {
   return {
     defaultProvider: (process.env.AI_DEFAULT_PROVIDER || "groq").trim(),
     allowPaidModels: paidAllowed(),
+    paidProvidersAllowed: (["groq", "openrouter", "nvidia", "cloudflare"] as const).filter((provider) => paidAllowed(provider)),
     maxRetries: configuredRetries(),
     priority: (process.env.AI_PROVIDER_PRIORITY || "groq,openrouter,nvidia,gemini").split(",").map((item) => item.trim()).filter(Boolean),
     providers: listAIModels(),

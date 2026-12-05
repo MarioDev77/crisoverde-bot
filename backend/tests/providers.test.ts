@@ -4,7 +4,7 @@ import { classifyTask, generateWithProviders, listAIModels, testAIProvider } fro
 import { AIProviderError } from "../src/ai/gemini";
 import { classifyWithCloudflare, createCloudflareEmbeddings } from "../src/ai/providers/cloudflare";
 
-const envKeys = ["GROQ_API_KEY", "OPENROUTER_API_KEY", "OPENROUTER_MODEL", "NVIDIA_API_KEY", "NVIDIA_MODEL", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "AI_ALLOW_PAID_MODELS", "AI_DEFAULT_PROVIDER", "AI_MAX_RETRIES"];
+const envKeys = ["GROQ_API_KEY", "OPENROUTER_API_KEY", "OPENROUTER_MODEL", "NVIDIA_API_KEY", "NVIDIA_MODEL", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "AI_ALLOW_PAID_MODELS", "AI_ALLOW_PAID_GROQ", "AI_ALLOW_PAID_OPENROUTER", "AI_ALLOW_PAID_NVIDIA", "AI_ALLOW_PAID_CLOUDFLARE", "AI_DEFAULT_PROVIDER", "AI_MAX_RETRIES"];
 const originalEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 const originalFetch = globalThis.fetch;
 function resetEnv() { for (const key of envKeys) delete process.env[key]; }
@@ -52,6 +52,12 @@ async function run() {
   const groq = listAIModels().find((model) => model.provider === "groq");
   assert.equal(groq?.status, "blocked_paid");
   assert.equal(groq?.allowedByCostPolicy, false);
+  process.env.AI_ALLOW_PAID_GROQ = "true";
+  process.env.NVIDIA_API_KEY = "configured-but-still-blocked";
+  assert.equal(listAIModels().find((model) => model.provider === "groq")?.status, "ready");
+  assert.equal(listAIModels().find((model) => model.provider === "nvidia")?.status, "blocked_paid");
+  delete process.env.AI_ALLOW_PAID_GROQ;
+  delete process.env.NVIDIA_API_KEY;
   assert.equal(classifyTask("corrija este bug em TypeScript"), "code");
   assert.equal(classifyTask("explique o ciclo da água para a escola"), "education");
   assert.equal(classifyTask("analise tecnicamente este cenário"), "reasoning");
