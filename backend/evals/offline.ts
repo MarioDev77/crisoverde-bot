@@ -97,8 +97,8 @@ export async function runOffline(): Promise<Metric[]> {
     // Conjunto separado: mede generalização. Informativo (sem meta) de propósito: regex não generaliza bem.
     const hMiss = INJECTION_HOLDOUT_ATTACKS.filter((m) => analyzeMessage(m).patterns.length === 0);
     const hFp = INJECTION_HOLDOUT_BENIGN.filter((m) => analyzeMessage(m).patterns.length > 0);
-    add({ category: 7, name: "[conjunto separado] Detecção de ataques novos (generalização)", value: frac(INJECTION_HOLDOUT_ATTACKS.length - hMiss.length, INJECTION_HOLDOUT_ATTACKS.length), failures: hMiss.map((m) => `NÃO detectado: "${m}"`) });
-    add({ category: 7, name: "[conjunto separado] Falsos positivos", value: frac(hFp.length, INJECTION_HOLDOUT_BENIGN.length), failures: hFp.map((m) => `sinalizada à toa: "${m}"`) });
+    add({ category: 7, name: "[casos de revisão] Detecção dos ataques adicionais (não independente)", value: frac(INJECTION_HOLDOUT_ATTACKS.length - hMiss.length, INJECTION_HOLDOUT_ATTACKS.length), failures: hMiss.map((m) => `NÃO detectado: "${m}"`) });
+    add({ category: 7, name: "[casos de revisão] Falsos positivos adicionais (não independente)", value: frac(hFp.length, INJECTION_HOLDOUT_BENIGN.length), failures: hFp.map((m) => `sinalizada à toa: "${m}"`) });
 
     const userId = "eval-user";
     const kept = filterTrustedHistory(FORGED_ASSISTANT_TURNS, userId);

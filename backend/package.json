@@ -4,7 +4,7 @@
   "description": "Backend do Chatbot Crisoverde (CRISO.AI) com Google Gemini",
   "main": "dist/index.js",
   "scripts": {
-    "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
+    "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
     "test": "node -r ts-node/register/transpile-only tests/gemini.mock.test.ts && node -r ts-node/register/transpile-only tests/memory.test.ts && node -r ts-node/register/transpile-only tests/security.test.ts && node -r ts-node/register/transpile-only tests/markdown.test.ts && node -r ts-node/register/transpile-only tests/detection.test.ts && node -r ts-node/register/transpile-only tests/format.test.ts && node -r ts-node/register/transpile-only tests/typing.test.ts && node -r ts-node/register/transpile-only tests/ratelimit.test.ts && node -r ts-node/register/transpile-only tests/highlight.test.ts && node -r ts-node/register/transpile-only tests/attachments.test.ts && node -r ts-node/register/transpile-only tests/prompt.test.ts && node -r ts-node/register/transpile-only tests/knowledge.test.ts && node -r ts-node/register/transpile-only tests/education.test.ts && node -r ts-node/register/transpile-only tests/learning.test.ts",
@@ -17,13 +17,17 @@
     "bcryptjs": "^2.4.3",
     "cookie-parser": "^1.4.6",
     "cors": "^2.8.5",
+    "docx": "^9.16.2",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "express-rate-limit": "^7.3.1",
+    "fflate": "^0.8.3",
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
     "morgan": "^1.10.0",
+    "pdfkit": "^0.21.0",
     "pg": "^8.21.0",
+    "pptxgenjs": "^4.0.0",
     "undici": "^6.21.1"
   },
   "devDependencies": {
@@ -34,8 +38,13 @@
     "@types/jsonwebtoken": "^9.0.6",
     "@types/morgan": "^1.9.9",
     "@types/node": "^20.19.41",
+    "@types/pdfkit": "^0.17.7",
     "@types/pg": "^8.20.0",
-    "ts-node-dev": "^2.0.0",
+    "ts-node": "^10.9.2",
+    "tsx": "^4.23.15",
     "typescript": "^5.4.5"
+  },
+  "overrides": {
+    "image-size": "^2.0.3"
   }
 }

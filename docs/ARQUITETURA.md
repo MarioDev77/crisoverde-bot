@@ -6,6 +6,7 @@ Browser ──cookie HttpOnly same-site──▶ Next.js BFF (`/api/backend/*`) 
                                                      ├─ routes.ts           auth, /chat, /me/memory, admin
                                                      │    └─ usageLimit     limite diário (chat_events)
                                                      │    └─ historyAuth    histórico assinado (HMAC)
+                                                     ├─ ai/orchestrator.ts intenção + plano + ferramentas tipadas/limitadas
                                                      ├─ ai/chat.ts          memória + pesquisa + prompt + Gemini
                                                      │    ├─ prompts/       identidade, segurança, dev, fatos
                                                      │    ├─ ai/context.ts  validação e janela do histórico
@@ -17,6 +18,9 @@ Browser ──cookie HttpOnly same-site──▶ Next.js BFF (`/api/backend/*`) 
 Fluxo de `POST /api/chat`: login → `injectionGuard` → validação/tamanho → cota diária → memória (só dados
 informados pelo usuário, sem conteúdo de conversa) → histórico confiável (assistant só com assinatura válida) →
 pesquisa (só se configurada **e** necessária) → `getReply` → resposta assinada. Chave do Gemini só no backend.
+O `AI Orchestrator` classifica a intenção por regras locais, monta um plano limitado e executa somente ferramentas
+registradas. Nesta etapa, a busca web é a única ferramenta registrada (somente leitura); a IA não escolhe nomes
+de ferramentas nem recebe meios de executar comandos. A saída da ferramenta é validada antes de entrar no prompt.
 Quando a cota diária do provedor Gemini se esgota, a API devolve `AI_QUOTA_DAILY` com mensagem amigável;
 quando o limite diário configurado para a conta ou para o app acaba, devolve `DAILY_LIMIT`. O chat exibe o
 texto recebido como alerta. Respostas truncadas pelo teto de saída informam que foram cortadas e permitem
@@ -78,3 +82,19 @@ no ambiente e a chave de produção não foi usada. A inspeção visual em naveg
 3. Configurar preços atuais em `TOKEN_PRICE_INPUT_PER_MTOK` e `TOKEN_PRICE_OUTPUT_PER_MTOK` para mostrar estimativas; sem esses valores o painel exibe “—”.
 4. Rodar `npm run eval:live -- --judge` e `test:db`/`test:e2e` em ambiente isolado com Gemini e PostgreSQL de teste, e verificar deploy e dispositivos reais.
 5. Definir `CHAT_DAILY_LIMIT_GLOBAL` para estabelecer um teto compartilhado de uso; pesquisa continua opcional via `SEARCH_PROVIDER` + `SEARCH_API_KEY`.
+
+## Evolução da CRISO.AI — MEGA PROMPT
+
+| Etapa | Estado |
+|---|---|
+| 1 Auditoria | Concluída nesta solicitação, sem alterações antes do plano |
+| 2 AI Orchestrator | Núcleo determinístico e extensão por contratos implementados; integra pesquisa web com plano, execução limitada e validação de resultado |
+| 3 Central de Ações | Pendente; adicionar ferramentas de arquivos/documentos e interface de operação real |
+| 4 Memória Inteligente | Pendente; a memória atual é pessoal/estruturada, sem memória de projetos e busca semântica |
+| 5 CRISO Studio | Pendente; workspace, editor, armazenamento de projeto e preview isolado |
+| 6 Integração | Pendente |
+| 7 Testes e acabamento | Pendente; execução de suítes e avaliações de segurança ficará concentrada nessa etapa |
+
+O orquestrador não interpreta conteúdo de documentos para conceder permissões. Ferramentas que alterem ou apaguem
+dados não estão registradas; quando forem introduzidas, exigem fluxo explícito de confirmação e isolamento por usuário.
+Consulte `docs/ORCHESTRATOR.md` para os contratos e limites atuais.

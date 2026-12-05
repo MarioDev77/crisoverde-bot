@@ -3,7 +3,7 @@
 import { useEffect, type RefObject } from "react";
 
 /** Fecha um menu/popover ao clicar fora dele ou apertar Esc. */
-export function useDismiss(ref: RefObject<HTMLElement>, open: boolean, onClose: () => void) {
+export function useDismiss(ref: RefObject<HTMLElement | null>, open: boolean, onClose: () => void) {
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent | TouchEvent) => {

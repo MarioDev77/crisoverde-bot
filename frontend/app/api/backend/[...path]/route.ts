@@ -3,13 +3,14 @@ import { NextRequest, NextResponse } from "next/server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type RouteContext = { params: { path: string[] } };
+type RouteContext = { params: Promise<{ path: string[] }> };
 
 // Backend público deste projeto. BACKEND_API_URL continua permitindo trocar
 // o destino em staging/preview sem expor a URL ao navegador.
 const PRODUCTION_BACKEND_URL = "https://crisoverde-bot-production.up.railway.app";
 
 async function proxy(request: NextRequest, { params }: RouteContext): Promise<Response> {
+  const { path } = await params;
   const method = request.method.toUpperCase();
   const isMutation = ["POST", "PATCH", "PUT", "DELETE"].includes(method);
   const origin = request.headers.get("origin");
@@ -22,7 +23,7 @@ async function proxy(request: NextRequest, { params }: RouteContext): Promise<Re
     ? "http://localhost:3001"
     : PRODUCTION_BACKEND_URL);
 
-  const encodedPath = params.path.map((part) => encodeURIComponent(part)).join("/");
+  const encodedPath = path.map((part) => encodeURIComponent(part)).join("/");
   const target = `${backendBase.replace(/\/+$/, "")}/api/${encodedPath}${request.nextUrl.search}`;
   const headers = new Headers();
   const contentType = request.headers.get("content-type");
@@ -54,7 +55,7 @@ async function proxy(request: NextRequest, { params }: RouteContext): Promise<Re
       signal: request.signal,
     });
     const responseHeaders = new Headers();
-    for (const name of ["content-type", "retry-after", "x-ratelimit-limit", "x-ratelimit-remaining", "x-security-warning"]) {
+    for (const name of ["content-type", "content-disposition", "retry-after", "x-ratelimit-limit", "x-ratelimit-remaining", "x-security-warning"]) {
       const value = upstream.headers.get(name);
       if (value) responseHeaders.set(name, value);
     }

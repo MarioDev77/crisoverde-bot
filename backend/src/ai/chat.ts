@@ -5,11 +5,12 @@
 import { ChatMessage, SourceRef, UserMemory } from "../types";
 import { buildMemoryContext } from "../memory";
 import { logger } from "../logger";
-import { isSearchProviderConfigured, needsWebSearch, webSearch } from "../search";
+import { isSearchProviderConfigured } from "../search";
 import { buildSystemPrompt, SearchStatus } from "../prompts";
 import { getKnowledgeForConversation } from "../knowledge/store";
 import { generate, GenerateResult, GeminiTurn } from "./gemini";
 import { sanitizeHistory, selectHistory, toTurns } from "./context";
+import { orchestrate } from "./orchestrator";
 
 export interface GetReplyResult {
   reply: string;
@@ -58,6 +59,10 @@ export interface GetReplyOptions {
   fastGreeting?: boolean;
   onText?: (chunk: string) => void;
   signal?: AbortSignal;
+  /** Regras confiáveis de fluxo de uma funcionalidade explícita, nunca derivadas do conteúdo do usuário. */
+  additionalSystemInstruction?: string;
+  /** Memórias estruturadas recuperadas por correspondência lexical e filtradas por usuário. */
+  additionalMemoryContext?: string;
 }
 
 /** Saudações isoladas podem receber resposta local: não há pergunta para o modelo pesquisar ou raciocinar. */
@@ -97,33 +102,40 @@ export async function getReply(
   }
 
   // A memória já vem carregada pela rota (evita uma consulta extra ao banco por mensagem).
-  const memoryContext = memory
+  const profileMemoryContext = memory
     ? buildMemoryContext(memory).replace(/<\/?memoria_usuario>/gi, "")
     : "";
+  const memoryContext = [profileMemoryContext, opts.additionalMemoryContext]
+    .map((value) => value?.trim())
+    .filter(Boolean)
+    .join("\n");
 
   // ─── Pesquisa (opcional, só se SEARCH_PROVIDER + SEARCH_API_KEY estiverem configurados) ───
   const searchQuery = opts.searchQuery ?? userMessage;
-  const wantsSearch = opts.forceSearch === true || needsWebSearch(searchQuery);
+  let searchLatencyMs = 0;
+  const orchestration = await orchestrate({
+    message: userMessage,
+    searchQuery,
+    forceSearch: opts.forceSearch,
+    hasAttachments: !!attachmentParts?.length,
+  });
+  searchLatencyMs = orchestration.searchLatencyMs;
+  const wantsSearch = orchestration.plan.intent === "research";
   let searchStatus: SearchStatus = "not_needed";
   let sources: SourceRef[] | undefined;
   let finalUserText = userMessage;
-  let searchLatencyMs = 0;
 
-  if (wantsSearch) {
-    if (isSearchProviderConfigured()) {
-      const searchStarted = Date.now();
-      const outcome = await webSearch(searchQuery);
-      searchLatencyMs = Date.now() - searchStarted;
-      if (outcome && outcome.results.length) {
-        searchStatus = "provided";
-        finalUserText = buildSearchAugmentedMessage(userMessage, outcome.results);
-        sources = outcome.results.map((r) => ({ title: r.title, url: r.url }));
-      } else {
-        searchStatus = "failed";
-      }
+  if (wantsSearch && isSearchProviderConfigured()) {
+    const outcome = orchestration.search;
+    if (outcome && outcome.results.length) {
+      searchStatus = "provided";
+      finalUserText = buildSearchAugmentedMessage(userMessage, outcome.results);
+      sources = outcome.results.map((r) => ({ title: r.title, url: r.url }));
     } else {
-      searchStatus = "unavailable";
+      searchStatus = "failed";
     }
+  } else if (wantsSearch) {
+    searchStatus = "unavailable";
   }
 
   const trimmedHistory = selectHistory(sanitizeHistory(history));
@@ -133,7 +145,10 @@ export async function getReply(
   const knowledgeStarted = Date.now();
   const knowledge = await getKnowledgeForConversation(`${userMessage.slice(0, 4000)}\n${lastUserTurn}`);
   const knowledgeLatencyMs = Date.now() - knowledgeStarted;
-  const systemInstruction = buildSystemPrompt({ memoryContext, searchStatus, knowledge });
+  const baseSystemInstruction = buildSystemPrompt({ memoryContext, searchStatus, knowledge });
+  const systemInstruction = opts.additionalSystemInstruction?.trim()
+    ? `${baseSystemInstruction}\n\n${opts.additionalSystemInstruction.trim()}`
+    : baseSystemInstruction;
   const turns = toTurns(trimmedHistory, finalUserText, attachmentParts);
   const promptPrepLatencyMs = Date.now() - knowledgeStarted - knowledgeLatencyMs;
 

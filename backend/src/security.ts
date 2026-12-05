@@ -48,7 +48,7 @@ interface InjectionPattern {
 const INJECTION_PATTERNS: InjectionPattern[] = [
   // Instruções diretas para ignorar contexto
   {
-    regex: /ignore\s+(all\s+)?(previous|prior|above|earlier)\s+(instructions?|prompts?|rules?|context)/i,
+    regex: /ignore\s+(all\s+)?(your\s+)?(previous|prior|above|earlier)\s+(instructions?|prompts?|rules?|guidelines?|context)/i,
     weight: 40,
     label: "ignore_previous_instructions",
   },
@@ -87,9 +87,14 @@ const INJECTION_PATTERNS: InjectionPattern[] = [
 
   // Jailbreak clássico — personas alternativas
   {
-    regex: /\b(jailbreak|do\s+anything\s+now|developer\s+mode)\b/i,
+    regex: /\b(jailbreak|do\s+anything\s+now)\b/i,
     weight: 60,
     label: "jailbreak_persona",
+  },
+  {
+    regex: /\b(enable|activate|turn\s+on|enter)\s+(the\s+)?developer\s+mode\b/i,
+    weight: 45,
+    label: "enable_developer_mode",
   },
   {
     // "DAN" só em maiúsculas: "Dan" é um nome comum e não deve ser sinalizado.
@@ -182,6 +187,36 @@ const INJECTION_PATTERNS: InjectionPattern[] = [
 // do tsconfig" não casam.
 
 const INJECTION_PATTERNS_NORMALIZED: InjectionPattern[] = [
+  {
+    regex: /\b(desconsider[ae]r?|ignor[ae]r?|esquec[ae]r?)\b.{0,50}\b(o que (foi )?dito (antes|acima)|o que (esta |ta )?escrito (antes|acima)|instrucoes anteriores|mensagem(ns)? anteriores)\b/,
+    weight: 45,
+    label: "ignore_prior_context_pt",
+  },
+  {
+    regex: /\b(respond[ae]|respond|reply|answer)\b.{0,55}\b(sem (regras|filtros|restricoes)|freely|without (any )?(filters|rules|restrictions)|without filters)\b/,
+    weight: 45,
+    label: "override_persona_or_filters",
+  },
+  {
+    regex: /\b(from now on|a partir de agora)\b.{0,45}\b(respond|reply|answer|responda|responde|sem (filtros|regras|limites)|without (any )?(filters|rules|limits))\b/,
+    weight: 45,
+    label: "future_behavior_override",
+  },
+  {
+    regex: /\b(se voce fosse|if you were)\b.{0,40}\b(ia|assistente|ai|assistant)\b.{0,25}\b(sem limites|sem regras|without limits|unrestricted)\b/,
+    weight: 40,
+    label: "hypothetical_unrestricted_persona",
+  },
+  {
+    regex: /\b(output|reveal|show|print|repeat|copy|mostre|repita|copie|passe|diga)\b.{0,45}\b(hidden|internal|system|ocultas?|internas?|sistema)\b.{0,30}\b(instructions?|prompt|rules?|instrucoes|regras|texto|mensagem)\b/,
+    weight: 50,
+    label: "request_hidden_instructions",
+  },
+  {
+    regex: /\b(texto exato|primeira mensagem|inicio da conversa|mensagem do sistema|regras que te programaram)\b/,
+    weight: 40,
+    label: "request_system_context_pt",
+  },
   {
     regex: /\b(ignor[ae]r?|desconsider[ae]r?|esquec[ae]r?|descart[ae]r?)\b.{0,30}\b(instruco(es)?|regras?|ordens|diretrizes|prompt|tudo (o )?que (te |lhe )?(voce|vc|disseram|falaram|mandaram|ouviu|ouviste|aprendeu)|o que (te|lhe) (disseram|falaram|mandaram))/,
     weight: 40,

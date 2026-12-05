@@ -32,6 +32,7 @@ import { initDB } from "./memory";
 import { initSecurityDB } from "./security";
 import { initAuthDB } from "./auth";
 import { initKnowledgeDB } from "./knowledge/store";
+import { initWorkspaceDB } from "./workspace";
 import { checkModelAvailable, getGeminiConfig } from "./ai/gemini";
 import {
   ipExtractor,
@@ -184,6 +185,7 @@ async function bootstrap() {
   try {
     await initAuthDB();
     await initConversationsDB();
+    await initWorkspaceDB();
     logger.info("PostgreSQL: tabelas users, chat_events e conversas prontas ✅");
   } catch (err) {
     logger.error("Erro ao inicializar auth tables: " + err);

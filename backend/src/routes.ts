@@ -5,6 +5,7 @@ import { AIProviderError, generate, getGeminiConfig } from "./ai/gemini";
 import { createMemoryRouter } from "./memoryRoutes";
 import { createKnowledgeRouter } from "./knowledge/routes";
 import { createEducationRouter } from "./education/routes";
+import { createWorkspaceRouter, getRelevantUserMemories, isAutomaticMemoryEnabled } from "./workspace";
 import { checkChatQuota } from "./usageLimit";
 import { filterTrustedHistory, signReply } from "./historyAuth";
 import { isSearchProviderConfigured } from "./search";
@@ -349,8 +350,10 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
     const memory = fastGreeting ? undefined : await getMemory(sid);
     // Mensagem com padrão de injeção detectado NÃO alimenta a memória.
     const suspicious = (req.detectedPatterns?.length ?? 0) > 0;
-    const updatedMemory = fastGreeting ? undefined : suspicious ? memory! : extractFromMessage(cleanMessage, memory!);
-    if (!fastGreeting) await saveMemory(sid, updatedMemory!);
+    const automaticMemoryEnabled = fastGreeting ? false : await isAutomaticMemoryEnabled(sid);
+    const updatedMemory = fastGreeting ? undefined : !automaticMemoryEnabled || suspicious ? memory! : extractFromMessage(cleanMessage, memory!);
+    if (!fastGreeting && automaticMemoryEnabled && !suspicious) await saveMemory(sid, updatedMemory!);
+    const relevantMemories = fastGreeting || suspicious ? "" : await getRelevantUserMemories(sid, cleanMessage);
 
     // Só turnos "assistant" assinados por este servidor para ESTE usuário entram no contexto.
     const trustedHistory = filterTrustedHistory(history, sid) as ChatMessage[];
@@ -360,6 +363,7 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
       searchQuery: cleanMessage,
       forceSearch: modeForcesSearch(safeMode),
       fastGreeting,
+      additionalMemoryContext: relevantMemories,
       ...(wantsStream ? {
         signal: streamAbort.signal,
         onText: (text: string) => {
@@ -527,6 +531,7 @@ router.use(createKnowledgeRouter(requireAuth, requireAdminRole));
 
 // ─── Recursos educacionais (quiz inteligente) ─────────────────────────────────
 router.use(createEducationRouter([requireAuth, quizUserRateLimit]));
+router.use(createWorkspaceRouter(requireAuth));
 
 // ─── Rotas administrativas de memória ────────────────────────────────────────
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { Bookmark, FolderOpen, GraduationCap, History, MessageSquare, PanelLeftClose, PanelLeftOpen, Plus, Settings, X } from "lucide-react";
 import { initials } from "@/lib/format";
 import type { Conversation } from "@/lib/types";
@@ -167,15 +168,15 @@ export function Sidebar(p: Props) {
             <GraduationCap size={18} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
             <span className={hide}>Aprender</span>
           </button>
-          <button
-            disabled
-            title="Em breve: os arquivos enviados ainda não ficam guardados na sua conta."
-            className={`flex h-9 w-full cursor-not-allowed items-center gap-3 rounded-lg px-3 text-sm text-criso-faint ${rail}`}
-          >
-            <FolderOpen size={18} strokeWidth={1.75} className="shrink-0" />
-            <span className={hide}>Arquivos</span>
-            <span className={`ml-auto rounded-full bg-criso-raised px-2 py-0.5 text-[10.5px] text-criso-muted ${hide}`}>Em breve</span>
-          </button>
+          <Link href="/acoes" title="Central de Ações" onClick={p.onCloseDrawer} className={`flex h-9 w-full items-center gap-3 rounded-lg px-3 text-sm text-criso-muted transition-colors hover:bg-criso-raised hover:text-criso-text ${rail}`}>
+            <FolderOpen size={18} strokeWidth={1.75} className="shrink-0" /><span className={hide}>Central de Ações</span>
+          </Link>
+          <Link href="/projetos" title="Meus Projetos" onClick={p.onCloseDrawer} className={`flex h-9 w-full items-center gap-3 rounded-lg px-3 text-sm text-criso-muted transition-colors hover:bg-criso-raised hover:text-criso-text ${rail}`}>
+            <FolderOpen size={18} strokeWidth={1.75} className="shrink-0" /><span className={hide}>Meus Projetos</span>
+          </Link>
+          <Link href="/memoria" title="Minha Memória" onClick={p.onCloseDrawer} className={`flex h-9 w-full items-center gap-3 rounded-lg px-3 text-sm text-criso-muted transition-colors hover:bg-criso-raised hover:text-criso-text ${rail}`}>
+            <Bookmark size={18} strokeWidth={1.75} className="shrink-0" /><span className={hide}>Minha Memória</span>
+          </Link>
         </nav>
 
         {/* Conversas recentes */}

@@ -15,7 +15,7 @@ interface Props {
   busy: boolean;
   locked: boolean;
   max: number;
-  inputRef: RefObject<HTMLTextAreaElement>;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
   searchEnabled: boolean;
   /** Modo de resposta (controlado pelo ChatApp, que também o muda ao iniciar uma ferramenta de aprendizagem). */
   mode: ChatMode;

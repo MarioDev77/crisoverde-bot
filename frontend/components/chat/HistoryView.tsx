@@ -12,7 +12,7 @@ interface Props {
   favorites: Set<string>;
   activeId: string | null;
   pendingId: string | null;
-  searchRef: RefObject<HTMLInputElement>;
+  searchRef: RefObject<HTMLInputElement | null>;
   onSelect: (id: string) => void;
   onRename: (id: string, title: string) => void;
   onRemove: (id: string) => void;

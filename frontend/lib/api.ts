@@ -104,6 +104,7 @@ export const api = {
   stream: <T>(path: string, body: unknown, opts: { signal?: AbortSignal; onText: (text: string) => void }) =>
     streamRequest<T>(path, body, opts),
   patch: <T>(path: string, body?: unknown) => request<T>(path, { method: "PATCH", body: body ? JSON.stringify(body) : undefined }),
+  put: <T>(path: string, body?: unknown) => request<T>(path, { method: "PUT", body: body ? JSON.stringify(body) : undefined }),
   del: <T>(path: string) => request<T>(path, { method: "DELETE" }),
   upload: async <T>(path: string, form: FormData, opts?: { signal?: AbortSignal }) => {
     const res = await fetch(`${API_PREFIX}${path}`, {
@@ -116,5 +117,32 @@ export const api = {
     const data = await res.json().catch(() => null);
     if (!res.ok) throw new ApiError(data?.error || `Erro ${res.status}`, res.status, data?.code);
     return data as T;
+  },
+  download: async (path: string, body: unknown): Promise<string> => {
+    const res = await fetch(`${API_PREFIX}${path}`, {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      throw new ApiError(data?.error || `Erro ${res.status}`, res.status, data?.code);
+    }
+    const blob = await res.blob();
+    const disposition = res.headers.get("content-disposition") ?? "";
+    const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+    const plain = disposition.match(/filename="([^"]+)"/i)?.[1];
+    const filename = (encoded ? decodeURIComponent(encoded) : plain) || "download";
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(href);
+    return filename;
   },
 };
