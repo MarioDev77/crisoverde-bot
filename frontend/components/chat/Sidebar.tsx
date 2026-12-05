@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { Bookmark, FolderOpen, History, MessageSquare, PanelLeftClose, PanelLeftOpen, Plus, Settings, X } from "lucide-react";
+import { Bookmark, FolderOpen, GraduationCap, History, MessageSquare, PanelLeftClose, PanelLeftOpen, Plus, Settings, X } from "lucide-react";
 import { initials } from "@/lib/format";
 import type { Conversation } from "@/lib/types";
 import type { HealthState } from "@/hooks/useHealth";
@@ -35,6 +35,7 @@ interface Props {
   theme: Theme;
   onToggleTheme: () => void;
   onOpenMemory: () => void;
+  onOpenLearn: () => void;
   onLogout: () => void;
   mod: string;
 }
@@ -155,6 +156,17 @@ export function Sidebar(p: Props) {
           {navItem("chat", "Conversas", <MessageSquare size={18} strokeWidth={1.75} />)}
           {navItem("history", "Histórico", <History size={18} strokeWidth={1.75} />)}
           {navItem("favorites", "Favoritos", <Bookmark size={18} strokeWidth={1.75} />)}
+          <button
+            onClick={() => {
+              p.onOpenLearn();
+              p.onCloseDrawer();
+            }}
+            title="Aprender com a CRISO.AI"
+            className={`flex h-9 w-full items-center gap-3 rounded-lg px-3 text-sm text-criso-muted transition-colors hover:bg-criso-raised hover:text-criso-text ${rail}`}
+          >
+            <GraduationCap size={18} strokeWidth={1.75} className="shrink-0" aria-hidden="true" />
+            <span className={hide}>Aprender</span>
+          </button>
           <button
             disabled
             title="Em breve: os arquivos enviados ainda não ficam guardados na sua conta."

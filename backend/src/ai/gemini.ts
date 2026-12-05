@@ -86,6 +86,12 @@ export interface GeminiTurn {
 export interface GenerateInput {
   systemInstruction: string;
   turns: GeminiTurn[];
+  /** Pede ao Gemini uma resposta em JSON (responseMimeType). O chamador valida o conteúdo. */
+  json?: boolean;
+  /** Teto de tokens de saída desta chamada (sobrescreve GEMINI_MAX_OUTPUT_TOKENS; ex.: quiz com várias perguntas). */
+  maxOutputTokens?: number;
+  /** Dobra o tempo limite por chamada (saídas longas e estruturadas, como o quiz). */
+  extendedTimeout?: boolean;
 }
 
 export interface UsageInfo {
@@ -202,7 +208,8 @@ interface CallOptions {
 }
 
 async function callOnce(cfg: GeminiConfig, input: GenerateInput, opts: CallOptions): Promise<Omit<GenerateResult, "latencyMs" | "attempts">> {
-  const generationConfig: Record<string, unknown> = { maxOutputTokens: opts.maxOutputTokens ?? cfg.maxOutputTokens };
+  const generationConfig: Record<string, unknown> = { maxOutputTokens: opts.maxOutputTokens ?? input.maxOutputTokens ?? cfg.maxOutputTokens };
+  if (input.json) generationConfig.responseMimeType = "application/json";
   if (cfg.temperature !== undefined) generationConfig.temperature = cfg.temperature;
   if (opts.thinkingLevel) generationConfig.thinkingConfig = { thinkingLevel: opts.thinkingLevel };
 
@@ -365,7 +372,7 @@ export async function generate(input: GenerateInput): Promise<GenerateResult> {
   const startedAt = Date.now();
   // Com anexos (imagem/PDF) o modelo demora mais: dobra o tempo por chamada.
   const hasMedia = input.turns.some((t) => t.parts?.some((p) => p.inlineData));
-  const callTimeoutMs = hasMedia ? cfg.timeoutMs * 2 : cfg.timeoutMs;
+  const callTimeoutMs = hasMedia || input.extendedTimeout ? cfg.timeoutMs * 2 : cfg.timeoutMs;
   const deadline = startedAt + callTimeoutMs * 2;
   let rateRetried = false;
   let attempts = 0;

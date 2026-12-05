@@ -21,7 +21,9 @@ function looksLikeSearch(message: string): boolean {
 }
 
 export interface ChatAttachment { name: string; mimeType: string; data: string; }
-export type ChatMode = "auto" | "developer" | "teacher" | "sustainability";
+export type ChatMode =
+  | "auto" | "developer" | "teacher" | "sustainability"
+  | "qa" | "challenge" | "steps" | "exercises" | "activities" | "resources";
 
 export interface ChatError {
   convId: string;

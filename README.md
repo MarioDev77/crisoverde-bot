@@ -128,3 +128,9 @@ As funcionalidades de histórico persistente, anexos multimodais, ditado por voz
 
 O conhecimento oficial da CRISO.AI sobre o projeto fica no banco e é editável por administradores, sem mexer no código:
 `docs/BASE-DE-CONHECIMENTO.md`.
+
+## Recursos educacionais
+
+Quiz inteligente, perguntas e respostas, desafios, passo a passo, exercícios, atividades e recomendações de conteúdo:
+`docs/RECURSOS-EDUCACIONAIS.md`.
+

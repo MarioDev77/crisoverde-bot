@@ -5,10 +5,13 @@ import { conversationsRouter, persistTurn } from "./conversations";
 import { AIProviderError, generate, getGeminiConfig } from "./ai/gemini";
 import { createMemoryRouter } from "./memoryRoutes";
 import { createKnowledgeRouter } from "./knowledge/routes";
+import { createEducationRouter } from "./education/routes";
 import { checkChatQuota } from "./usageLimit";
 import { filterTrustedHistory, signReply } from "./historyAuth";
 import { isSearchProviderConfigured } from "./search";
-import { ChatMessage, ChatRequest, ChatResponse, ErrorResponse, SecurityStatus } from "./types";
+import { ChatMessage, ChatModeId, ChatRequest, ChatResponse, ErrorResponse, SecurityStatus } from "./types";
+import { respondAIProviderError } from "./aiErrors";
+import { MODE_INSTRUCTIONS, isChatMode, modeForcesSearch } from "./education/modes";
 import {
   extractFromMessage,
   getMemory,
@@ -92,6 +95,15 @@ const chatUserRateLimit = advancedRateLimit({
   key: (req) => req.user?.id,
   message: "Você está enviando mensagens rápido demais 🌿 Aguarde alguns segundos.",
   code: "CHAT_RATE_LIMITED",
+});
+
+// Quiz: cada pedido é uma chamada longa ao Gemini, então o limite por minuto é mais apertado que o do chat.
+const quizUserRateLimit = advancedRateLimit({
+  max: parseInt(process.env.QUIZ_RATE_PER_MIN || "4", 10),
+  windowMinutes: 1,
+  key: (req) => req.user?.id,
+  message: "Você está pedindo quizzes rápido demais 🌿 Aguarde alguns segundos.",
+  code: "QUIZ_RATE_LIMITED",
 });
 
 // Transcrição de voz (fallback quando o navegador não tem reconhecimento de fala): cada uso é uma
@@ -324,14 +336,8 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
       attachmentText += `\n\n--- CONTEÚDO DO ARQUIVO ${safeName} ---\n${textContent}\n--- FIM DO ARQUIVO ---`;
     }
   }
-  const modeInstruction: Record<string, string> = {
-    developer: "[Modo desenvolvedor: analise tecnicamente, explique a causa provável e proponha correções seguras e testáveis.]",
-    teacher: "[Modo professor: explique passo a passo, em linguagem clara, com exemplos e verifique a compreensão.]",
-    sustainability: "[Modo socioambiental: priorize sustentabilidade, impactos ambientais e soluções práticas; diferencie fatos de estimativas.]",
-    auto: "",
-  };
-  const safeMode = typeof mode === "string" && mode in modeInstruction ? mode : "auto";
-  const promptMessage = `${modeInstruction[safeMode]}\n${cleanMessage}${attachmentText}`.trim();
+  const safeMode: ChatModeId = isChatMode(mode) ? mode : "auto";
+  const promptMessage = `${MODE_INSTRUCTIONS[safeMode]}\n${cleanMessage}${attachmentText}`.trim();
 
   logger.info("Nova mensagem recebida", {
     userId: sid,
@@ -351,7 +357,11 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
     // Só turnos "assistant" assinados por este servidor para ESTE usuário entram no contexto.
     const trustedHistory = filterTrustedHistory(history, sid) as ChatMessage[];
     const tAi = Date.now();
-    const { reply, sources } = await getReply(promptMessage, trustedHistory, updatedMemory, attachmentParts);
+    const { reply, sources } = await getReply(promptMessage, trustedHistory, updatedMemory, attachmentParts, {
+      // A busca usa só o que a pessoa escreveu (nunca a instrução do modo nem o texto de anexos).
+      searchQuery: cleanMessage,
+      forceSearch: modeForcesSearch(safeMode),
+    });
     const aiMs = Date.now() - tAi;
 
     // A mensagem só entra na cota diária depois que a IA respondeu: falhas do provedor
@@ -383,70 +393,7 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
     });
     return res.status(200).json(response);
   } catch (error: unknown) {
-    if (error instanceof AIProviderError) {
-      logger.error("Erro ao chamar Gemini", {
-        kind: error.kind,
-        status: error.status,
-        quotaId: error.quotaId,
-        daily: error.daily,
-        error: error.message,
-      });
-
-      const now = new Date().toISOString();
-
-      // Mensagens ao usuário nunca expõem chave, modelo, stack ou detalhes do provedor.
-      switch (error.kind) {
-        case "rate_limit": {
-          if (error.daily) {
-            // Cota DIÁRIA do provedor esgotada: esperar alguns segundos não adianta.
-            const retryAfterSeconds = error.retryAfterSeconds ?? 3600;
-            const err: ErrorResponse = {
-              error: "A cota diária da IA acabou por hoje 🌿 Tenta de novo mais tarde.",
-              code: "AI_QUOTA_DAILY",
-              timestamp: now,
-              retryAfterSeconds,
-            };
-            res.set("Retry-After", String(retryAfterSeconds));
-            return res.status(429).json(err);
-          }
-          const retryAfterSeconds = error.retryAfterSeconds ?? 30;
-          const err: ErrorResponse = {
-            error: "Estamos com muita gente conversando agora 🌿 Tenta de novo em alguns segundos.",
-            code: "RATE_LIMIT",
-            timestamp: now,
-            retryAfterSeconds,
-          };
-          res.set("Retry-After", String(retryAfterSeconds));
-          return res.status(429).json(err);
-        }
-        case "timeout":
-        case "unavailable": {
-          const err: ErrorResponse = {
-            error: "A IA está instável neste momento 🌿 Tenta de novo em instantes.",
-            code: "AI_UNAVAILABLE",
-            timestamp: now,
-          };
-          return res.status(503).json(err);
-        }
-        case "empty": {
-          const err: ErrorResponse = {
-            error: "Não consegui montar uma resposta agora. Tenta reformular a pergunta? 🌿",
-            code: "AI_EMPTY",
-            timestamp: now,
-          };
-          return res.status(502).json(err);
-        }
-        default: {
-          // auth / bad_request / unknown → problema de configuração nosso, não do usuário
-          const err: ErrorResponse = {
-            error: "O assistente está indisponível no momento. Tente novamente mais tarde.",
-            code: "AI_ERROR",
-            timestamp: now,
-          };
-          return res.status(500).json(err);
-        }
-      }
-    }
+    if (respondAIProviderError(res, error)) return;
 
     logger.error("Erro ao processar /chat", { error: String(error) });
 
@@ -539,6 +486,9 @@ router.use(createMemoryRouter(requireAuth));
 
 // ─── Base de conhecimento oficial (somente administradores com login) ─────────
 router.use(createKnowledgeRouter(requireAuth, requireAdminRole));
+
+// ─── Recursos educacionais (quiz inteligente) ─────────────────────────────────
+router.use(createEducationRouter([requireAuth, quizUserRateLimit]));
 
 // ─── Rotas de memória administrativas (protegidas por token) ─────────────────
 

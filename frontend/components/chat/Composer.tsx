@@ -17,6 +17,9 @@ interface Props {
   max: number;
   inputRef: RefObject<HTMLTextAreaElement>;
   searchEnabled: boolean;
+  /** Modo de resposta (controlado pelo ChatApp, que também o muda ao iniciar uma ferramenta de aprendizagem). */
+  mode: ChatMode;
+  onModeChange: (m: ChatMode) => void;
 }
 
 function readAsBase64(file: File): Promise<string> {
@@ -28,10 +31,9 @@ function readAsBase64(file: File): Promise<string> {
   });
 }
 
-export function Composer({ value, onChange, onSend, onStop, busy, locked, max, inputRef, searchEnabled }: Props) {
+export function Composer({ value, onChange, onSend, onStop, busy, locked, max, inputRef, searchEnabled, mode, onModeChange }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<ChatAttachment[]>([]);
-  const [mode, setMode] = useState<ChatMode>("auto");
   const [fileError, setFileError] = useState("");
 
   const valueRef = useRef(value);
@@ -157,7 +159,7 @@ export function Composer({ value, onChange, onSend, onStop, busy, locked, max, i
             </button>
 
             <span className="mx-1 h-5 w-px bg-criso-line" aria-hidden="true" />
-            <ToolsMenu mode={mode} onChange={setMode} searchEnabled={searchEnabled} />
+            <ToolsMenu mode={mode} onChange={onModeChange} searchEnabled={searchEnabled} />
 
             <span className="ml-auto flex items-center gap-2 pl-2">
               {value.length > max * 0.7 && (

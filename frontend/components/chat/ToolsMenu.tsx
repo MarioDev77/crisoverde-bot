@@ -10,7 +10,16 @@ export const MODE_INFO: Record<ChatMode, { label: string; desc: string }> = {
   developer: { label: "Desenvolvedor", desc: "Foco técnico: causa provável do erro, correções seguras, código e comandos." },
   teacher: { label: "Professor", desc: "Explica passo a passo, em linguagem simples, com exemplos." },
   sustainability: { label: "Socioambiental", desc: "Prioriza sustentabilidade e impacto ambiental, separando fatos de estimativas." },
+  qa: { label: "Perguntas e respostas", desc: "A CRISO.AI faz uma pergunta por vez e corrige suas respostas." },
+  challenge: { label: "Desafio ambiental", desc: "Propõe uma missão prática, segura e simples." },
+  steps: { label: "Passo a passo", desc: "Explica o assunto em etapas curtas, com exemplos." },
+  exercises: { label: "Exercícios", desc: "Cria exercícios e corrige com explicação." },
+  activities: { label: "Atividades", desc: "Sugere atividades para casa, escola ou comunidade." },
+  resources: { label: "Conteúdos", desc: "Recomenda onde aprender, sem inventar fontes." },
 };
+
+const RESPONSE_MODES: ChatMode[] = ["auto", "developer", "teacher", "sustainability"];
+const LEARNING_MODES: ChatMode[] = ["qa", "challenge", "steps", "exercises", "activities", "resources"];
 
 interface Props {
   mode: ChatMode;
@@ -46,26 +55,34 @@ export function ToolsMenu({ mode, onChange, searchEnabled }: Props) {
         <div
           role="menu"
           aria-label="Ferramentas"
-          className="animate-criso-pop absolute bottom-full left-0 z-50 mb-2 w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-criso-line bg-criso-surface p-1.5 shadow-lg"
+          className="animate-criso-pop criso-scroll absolute bottom-full left-0 z-50 mb-2 max-h-[min(28rem,60dvh)] w-[min(20rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-criso-line bg-criso-surface p-1.5 shadow-lg"
         >
-          <p className="px-2.5 pb-1 pt-1.5 text-xs font-medium text-criso-muted">Modo de resposta</p>
-          {(Object.keys(MODE_INFO) as ChatMode[]).map((k) => (
-            <button
-              key={k}
-              role="menuitemradio"
-              aria-checked={mode === k}
-              onClick={() => {
-                onChange(k);
-                setOpen(false);
-              }}
-              className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-criso-raised"
-            >
-              <span className="mt-0.5 w-4 shrink-0 text-criso-accent">{mode === k && <Check size={16} />}</span>
-              <span className="min-w-0">
-                <span className="block text-sm font-medium">{MODE_INFO[k].label}</span>
-                <span className="mt-0.5 block text-xs leading-snug text-criso-muted">{MODE_INFO[k].desc}</span>
-              </span>
-            </button>
+          {[
+            { title: "Modo de resposta", modes: RESPONSE_MODES },
+            { title: "Aprendizagem", modes: LEARNING_MODES },
+          ].map((g, gi) => (
+            <div key={g.title} role="group" aria-label={g.title}>
+              {gi > 0 && <div className="my-1 h-px bg-criso-line" />}
+              <p className="px-2.5 pb-1 pt-1.5 text-xs font-medium text-criso-muted">{g.title}</p>
+              {g.modes.map((k) => (
+                <button
+                  key={k}
+                  role="menuitemradio"
+                  aria-checked={mode === k}
+                  onClick={() => {
+                    onChange(k);
+                    setOpen(false);
+                  }}
+                  className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-criso-raised"
+                >
+                  <span className="mt-0.5 w-4 shrink-0 text-criso-accent">{mode === k && <Check size={16} />}</span>
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium">{MODE_INFO[k].label}</span>
+                    <span className="mt-0.5 block text-xs leading-snug text-criso-muted">{MODE_INFO[k].desc}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
           ))}
           <div className="my-1 h-px bg-criso-line" />
           <p className="flex items-start gap-2.5 px-2.5 py-2 text-xs leading-snug text-criso-muted">

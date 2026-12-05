@@ -48,11 +48,19 @@ function buildSearchAugmentedMessage(
   ].join("\n");
 }
 
+export interface GetReplyOptions {
+  /** Texto usado para decidir e fazer a pesquisa (só o que a pessoa escreveu). Padrão: a própria mensagem. */
+  searchQuery?: string;
+  /** Pesquisa mesmo que a pergunta não tenha palavras de "dado atual" (ex.: modo de recomendação de conteúdos). */
+  forceSearch?: boolean;
+}
+
 export async function getReply(
   userMessage: string,
   history: ChatMessage[] = [],
   memory?: UserMemory,
-  attachmentParts?: GeminiTurn["parts"]
+  attachmentParts?: GeminiTurn["parts"],
+  opts: GetReplyOptions = {}
 ): Promise<GetReplyResult> {
   // A memória já vem carregada pela rota (evita uma consulta extra ao banco por mensagem).
   const memoryContext = memory
@@ -60,14 +68,15 @@ export async function getReply(
     : "";
 
   // ─── Pesquisa (opcional, só se SEARCH_PROVIDER + SEARCH_API_KEY estiverem configurados) ───
-  const wantsSearch = needsWebSearch(userMessage);
+  const searchQuery = opts.searchQuery ?? userMessage;
+  const wantsSearch = opts.forceSearch === true || needsWebSearch(searchQuery);
   let searchStatus: SearchStatus = "not_needed";
   let sources: SourceRef[] | undefined;
   let finalUserText = userMessage;
 
   if (wantsSearch) {
     if (isSearchProviderConfigured()) {
-      const outcome = await webSearch(userMessage);
+      const outcome = await webSearch(searchQuery);
       if (outcome && outcome.results.length) {
         searchStatus = "provided";
         finalUserText = buildSearchAugmentedMessage(userMessage, outcome.results);

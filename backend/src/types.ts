@@ -5,12 +5,17 @@ export interface ChatMessage {
   sig?: string;
 }
 
+/** Modos de resposta aceitos pelo /chat (os educacionais da Etapa 3 estão em education/modes.ts). */
+export type ChatModeId =
+  | "auto" | "developer" | "teacher" | "sustainability"
+  | "qa" | "challenge" | "steps" | "exercises" | "activities" | "resources";
+
 export interface ChatRequest {
   sessionId?: string;
   conversationId?: string;
   message: string;
   history?: ChatMessage[];
-  mode?: "auto" | "developer" | "teacher" | "sustainability";
+  mode?: ChatModeId;
   attachments?: Array<{ name: string; mimeType: string; data: string }>;
 }
 

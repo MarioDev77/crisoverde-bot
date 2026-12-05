@@ -2,13 +2,18 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MemoryPanel } from "@/components/MemoryPanel";
+import { LearnHub } from "@/components/learn/LearnHub";
+import { QuizDialog } from "@/components/learn/QuizDialog";
 import { useAuth } from "@/lib/auth-context";
 import { useChat, type ChatAttachment, type ChatMode } from "@/hooks/useChat";
 import { useConversations } from "@/hooks/useConversations";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useHealth } from "@/hooks/useHealth";
+import { useQuiz } from "@/hooks/useQuiz";
 import { useTheme } from "@/hooks/useTheme";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
+import { buildLearningMessage, type LearningMode } from "@/lib/learning";
+import { buildReviewMessage, type QuizLevel, type QuizRequest } from "@/lib/quiz";
 import { Composer } from "./Composer";
 import { HistoryView } from "./HistoryView";
 import { MessageList } from "./MessageList";
@@ -39,6 +44,11 @@ export function ChatApp() {
   });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [learnOpen, setLearnOpen] = useState(false);
+  // Modo de resposta do chat: fica aqui (e não no campo de mensagem) para as ferramentas de
+  // aprendizagem poderem ativá-lo e as respostas seguintes manterem o jeito de tutora.
+  const [mode, setMode] = useState<ChatMode>("auto");
+  const quiz = useQuiz();
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -135,12 +145,51 @@ export function ChatApp() {
     return () => window.removeEventListener("keydown", onKey);
   }, [newChat, openSearch, toggleCollapsed, focusInput]);
 
-  function send(attachments: ChatAttachment[] = [], mode: ChatMode = "auto") {
+  function send(attachments: ChatAttachment[] = [], sendMode: ChatMode = "auto") {
     const text = input.trim();
     if ((!text && attachments.length === 0) || chat.locked) return;
     setInput("");
-    chat.send(text || "Analise os arquivos anexados.", attachments, mode);
+    chat.send(text || "Analise os arquivos anexados.", attachments, sendMode);
   }
+
+  // ── Aprendizagem (Etapa 3) ──
+  const startQuiz = useCallback(
+    (req: QuizRequest) => {
+      setLearnOpen(false);
+      void quiz.start(req);
+    },
+    [quiz]
+  );
+
+  const startLearningTool = useCallback(
+    (toolMode: LearningMode, topic: string, level: QuizLevel) => {
+      if (chat.locked) return;
+      setLearnOpen(false);
+      setView("chat");
+      setMode(toolMode); // as respostas seguintes (ex.: em perguntas e respostas) mantêm o modo
+      chat.send(buildLearningMessage(toolMode, topic, level), [], toolMode);
+    },
+    [chat]
+  );
+
+  const explainQuizErrors = useCallback(() => {
+    if (!quiz.quiz || !quiz.run || chat.locked) return;
+    const text = buildReviewMessage(quiz.quiz, quiz.run.answers);
+    if (!text) return;
+    quiz.close();
+    setView("chat");
+    setMode("teacher");
+    chat.send(text, [], "teacher");
+  }, [quiz, chat]);
+
+  const quizAgain = useCallback(() => {
+    if (quiz.request) void quiz.start(quiz.request);
+  }, [quiz]);
+
+  const quizNewTopic = useCallback(() => {
+    quiz.close();
+    setLearnOpen(true);
+  }, [quiz]);
 
   const inChat = view === "chat";
   const opening = inChat && !!active && !active.loaded;
@@ -177,6 +226,7 @@ export function ChatApp() {
         theme={theme}
         onToggleTheme={toggleTheme}
         onOpenMemory={() => setMemoryOpen(true)}
+        onOpenLearn={() => setLearnOpen(true)}
         onLogout={() => void logout()}
         mod={mod}
       />
@@ -236,7 +286,7 @@ export function ChatApp() {
           {/* Na tela inicial a saudação e o campo ficam juntos, um pouco acima do centro. */}
           {showWelcome && (
             <div className="flex min-h-0 flex-1 items-end justify-center">
-              <Welcome />
+              <Welcome onOpenLearn={() => setLearnOpen(true)} />
             </div>
           )}
 
@@ -252,12 +302,31 @@ export function ChatApp() {
               max={MAX_MESSAGE_LENGTH}
               inputRef={inputRef}
               searchEnabled={health.searchEnabled}
+              mode={mode}
+              onModeChange={setMode}
             />
           </div>
         </main>
       </div>
 
       <MemoryPanel open={memoryOpen} onClose={() => setMemoryOpen(false)} />
+
+      <LearnHub open={learnOpen} onClose={() => setLearnOpen(false)} onStartQuiz={startQuiz} onStartTool={startLearningTool} chatBusy={chat.locked} />
+      <QuizDialog
+        phase={quiz.phase}
+        quiz={quiz.quiz}
+        run={quiz.run}
+        topic={quiz.quiz?.topic ?? (quiz.request?.source === "crisoverde" ? "Sobre a Crisoverde" : quiz.request?.topic ?? "")}
+        error={quiz.error}
+        onSelect={quiz.select}
+        onNext={quiz.next}
+        onRetry={quiz.retry}
+        onClose={quiz.close}
+        onAgain={quizAgain}
+        onNewTopic={quizNewTopic}
+        onExplainErrors={explainQuizErrors}
+        chatBusy={chat.locked}
+      />
     </div>
   );
 }
