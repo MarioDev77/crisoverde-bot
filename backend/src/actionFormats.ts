@@ -72,16 +72,27 @@ export async function generateDesignedReportPdf(title: string, content: string):
     document.on("error", reject);
   });
 
-  const colors = { forest: "#173C32", leaf: "#2BA36A", mint: "#DFF3E8", paper: "#FAFCF9", ink: "#26342E", muted: "#6E7B73", line: "#DCE7DF" };
   const pageWidth = document.page.width;
   const pageHeight = document.page.height;
   const margin = 52;
   const contentWidth = pageWidth - margin * 2;
   const normalizedTitle = title.replace(/[\r\n\u0000-\u001f]/g, " ").trim().slice(0, 140) || "Relatório socioambiental";
-  const subject = `${normalizedTitle} ${content.slice(0, 2000)}`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const isOcean = /oceano|marinho|litoral|agua|rios|mares/.test(subject);
-  const isCity = /cidade|urbano|mobilidade|transporte|moradia/.test(subject);
-  const accent = isOcean ? "#218F99" : isCity ? "#6C9C67" : colors.leaf;
+  const normalizeSubject = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const titleSubject = normalizeSubject(normalizedTitle);
+  const subject = normalizeSubject(`${normalizedTitle} ${content.slice(0, 2000)}`);
+  const themes = [
+    { match: /oceano|marinho|litoral|agua|rios|mares|bacia hidrografica/, name: "Oceano e águas", motif: "ocean", forest: "#082F49", accent: "#22D3EE", mint: "#CFFAFE", paper: "#F0FDFF", ink: "#16333D", muted: "#58707A", line: "#CBE8EE", display: "Times-Bold", body: "Helvetica" },
+    { match: /cidade|urbano|mobilidade|transporte|moradia|arquitetura|territorio urbano/, name: "Cidades", motif: "city", forest: "#20283A", accent: "#F6C453", mint: "#FFF0C2", paper: "#FFFCF4", ink: "#2D3440", muted: "#717783", line: "#E9DFC3", display: "Helvetica-Bold", body: "Times-Roman" },
+    { match: /energia|solar|eolica|renovavel|eletricidade|transicao energetica/, name: "Energia", motif: "energy", forest: "#29245B", accent: "#FFC857", mint: "#FFF1C9", paper: "#FBFAFF", ink: "#302C49", muted: "#74708A", line: "#E4DDF8", display: "Times-Bold", body: "Helvetica" },
+    { match: /reciclagem|residuos|lixo|compostagem|economia circular/, name: "Resíduos e reciclagem", motif: "reuse", forest: "#174D68", accent: "#F28C52", mint: "#FFE2CF", paper: "#F7FCFE", ink: "#253943", muted: "#687B83", line: "#D4E5E9", display: "Courier-Bold", body: "Helvetica" },
+    { match: /clima|aquecimento|mudancas climaticas|emissoes|carbono|secas|enchentes|eventos extremos/, name: "Clima", motif: "nature", forest: "#512D38", accent: "#FF7B54", mint: "#FFE0D5", paper: "#FFF9F6", ink: "#3F3034", muted: "#7B686C", line: "#EED9D5", display: "Helvetica-Bold", body: "Times-Roman" },
+    { match: /biodiversidade|fauna|flora|floresta|amazonia|mata atlantica|natureza|conservacao|desmatamento/, name: "Biodiversidade", motif: "nature", forest: "#294B35", accent: "#B6D17A", mint: "#EAF2D4", paper: "#FBFCF5", ink: "#303D32", muted: "#687568", line: "#DCE6CC", display: "Times-Bold", body: "Helvetica" },
+    { match: /justica|social|comunidade|povos|trabalho|desigualdade|educacao|saude|direitos|inclusao/, name: "Sociedade", motif: "people", forest: "#4B285B", accent: "#F28BB3", mint: "#FFE0EC", paper: "#FFF9FC", ink: "#382C3B", muted: "#7B6A7D", line: "#EAD9E6", display: "Times-Bold", body: "Helvetica" },
+  ];
+  const theme = themes.find((candidate) => candidate.match.test(titleSubject)) ?? themes.find((candidate) => candidate.match.test(subject)) ?? { name: "Editorial contemporâneo", motif: "editorial", forest: "#263B5A", accent: "#F2A65A", mint: "#FFE8CB", paper: "#F8FAFD", ink: "#283447", muted: "#69778A", line: "#DCE4EF", display: "Helvetica-Bold", body: "Times-Roman" };
+  const colors = theme;
+  const accent = theme.accent;
+  const bodyBold = theme.body === "Times-Roman" ? "Times-Bold" : theme.body === "Courier" ? "Courier-Bold" : "Helvetica-Bold";
   const stripMarkdown = (value: string) => value
     .replace(/^#{1,6}\s+/, "")
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
@@ -91,7 +102,7 @@ export async function generateDesignedReportPdf(title: string, content: string):
     .replace(/\s+/g, " ")
     .trim();
 
-  // Capa: cor de fundo, formas orgânicas vetoriais e uma ilustração temática desenhada no PDF.
+  // Capa: paleta, tipografia e símbolo vetorial escolhidos conforme o assunto.
   document.rect(0, 0, pageWidth, pageHeight).fill(colors.forest);
   document.save();
   document.fillOpacity(0.12).fill(accent).circle(pageWidth - 36, 100, 210).fill();
@@ -99,37 +110,61 @@ export async function generateDesignedReportPdf(title: string, content: string):
   document.fillOpacity(1);
   const cx = pageWidth - 92;
   const cy = 174;
-  document.fillColor(isOcean ? "#C9F0E7" : colors.mint).circle(cx, cy, 76).fill();
-  document.lineWidth(1.6).strokeColor(accent).ellipse(cx, cy, 73, 25).stroke();
-  document.ellipse(cx, cy, 32, 73).stroke();
-  document.moveTo(cx - 32, cy - 25).bezierCurveTo(cx - 13, cy - 43, cx - 14, cy - 8, cx - 1, cy - 8).bezierCurveTo(cx + 9, cy - 6, cx + 12, cy - 35, cx + 27, cy - 26).bezierCurveTo(cx + 34, cy - 16, cx + 17, cy - 9, cx + 23, cy + 1).bezierCurveTo(cx + 31, cy + 16, cx + 5, cy + 30, cx - 7, cy + 20).bezierCurveTo(cx - 16, cy + 11, cx - 34, cy + 2, cx - 32, cy - 25).closePath().fill(accent);
-  // Ramos decorativos com folhas; a arte fica no próprio PDF, sem carregar imagens externas.
-  for (let i = 0; i < 5; i++) {
-    const x = margin + i * 17;
-    const y = pageHeight - 86 - (i % 2) * 12;
-    document.save().translate(x, y).rotate(-28 + i * 7);
-    document.lineWidth(1.4).strokeColor("#A5D9B6").moveTo(0, 18).lineTo(0, -15).stroke();
-    document.fillColor(i % 2 ? "#83C79A" : "#B4E3BE").ellipse(-6, 3, 6, 11).fill();
-    document.fillColor(i % 2 ? "#B4E3BE" : "#83C79A").ellipse(6, -8, 6, 11).fill();
-    document.restore();
+  document.fillColor(colors.mint).circle(cx, cy, 76).fill();
+  document.lineWidth(2).strokeColor(accent);
+  if (theme.motif === "ocean") {
+    for (let i = 0; i < 3; i++) document.moveTo(cx - 53, cy - 25 + i * 25).bezierCurveTo(cx - 25, cy - 43 + i * 25, cx - 10, cy - 7 + i * 25, cx + 12, cy - 25 + i * 25).bezierCurveTo(cx + 29, cy - 38 + i * 25, cx + 41, cy - 12 + i * 25, cx + 53, cy - 20 + i * 25).stroke();
+  } else if (theme.motif === "city") {
+    document.fillColor(accent).rect(cx - 51, cy - 20, 27, 74).fill().rect(cx - 18, cy - 45, 35, 99).fill().rect(cx + 23, cy - 8, 28, 62).fill();
+    document.fillColor(colors.forest);
+    for (let row = 0; row < 4; row++) for (let col = 0; col < 2; col++) document.rect(cx - 11 + col * 15, cy - 34 + row * 20, 6, 8).fill();
+  } else if (theme.motif === "energy") {
+    document.fillColor(accent).circle(cx, cy - 9, 27).fill();
+    for (let i = 0; i < 8; i++) { const angle = i * Math.PI / 4; document.moveTo(cx + Math.cos(angle) * 39, cy - 9 + Math.sin(angle) * 39).lineTo(cx + Math.cos(angle) * 53, cy - 9 + Math.sin(angle) * 53).stroke(); }
+    document.fillColor(colors.forest).moveTo(cx - 43, cy + 22).lineTo(cx + 42, cy + 22).lineTo(cx + 53, cy + 52).lineTo(cx - 34, cy + 52).closePath().fill();
+    document.strokeColor(colors.mint).lineWidth(1).moveTo(cx - 10, cy + 23).lineTo(cx - 4, cy + 51).moveTo(cx + 15, cy + 23).lineTo(cx + 20, cy + 51).moveTo(cx - 39, cy + 37).lineTo(cx + 47, cy + 37).stroke();
+  } else if (theme.motif === "people") {
+    for (const [dx, scale] of [[-34, 0.8], [0, 1.05], [34, 0.8]] as const) {
+      document.fillColor(accent).circle(cx + dx, cy - 22 * scale, 15 * scale).fill();
+      document.fillColor(dx === 0 ? colors.forest : accent).roundedRect(cx + dx - 19 * scale, cy + 1, 38 * scale, 42 * scale, 12).fill();
+    }
+  } else if (theme.motif === "reuse") {
+    for (let i = 0; i < 3; i++) {
+      document.save().translate(cx, cy).rotate(i * 120).fillColor(accent);
+      document.moveTo(-27, -39).lineTo(8, -39).lineTo(8, -49).lineTo(32, -27).lineTo(8, -6).lineTo(8, -17).lineTo(-27, -17).closePath().fill();
+      document.restore();
+    }
+  } else if (theme.motif === "nature") {
+    document.lineWidth(2).strokeColor(colors.forest).moveTo(cx - 37, cy + 47).bezierCurveTo(cx - 19, cy + 20, cx + 12, cy - 2, cx + 36, cy - 43).stroke();
+    for (const [x, y, rotation] of [[-26, 24, -42], [-7, 7, 34], [13, -15, -35], [28, -34, 37]] as const) {
+      document.save().translate(cx + x, cy + y).rotate(rotation);
+      document.fillColor(accent).ellipse(0, 0, 12, 25).fill();
+      document.restore();
+    }
+  } else {
+    document.ellipse(cx, cy, 67, 24).stroke();
+    document.ellipse(cx, cy, 30, 67).stroke();
+    document.circle(cx, cy, 8).fill(accent);
   }
-  document.font("Helvetica-Bold").fontSize(11).fillColor("#BCE7CC").text("CRISO.AI  ·  CADERNO DE PESQUISA", margin, 82, { characterSpacing: 1.2 });
-  document.font("Helvetica-Bold").fontSize(30).fillColor("#FFFFFF").text(normalizedTitle, margin, 267, { width: contentWidth, height: 112, ellipsis: true, lineGap: 5 });
+  // A marca editorial no rodapé também assume a cor do tema, sem repetir folhas em todas as capas.
+  for (let i = 0; i < 4; i++) document.fillColor(i % 2 ? accent : colors.mint).circle(margin + i * 24, pageHeight - 84, 8 + (i % 2) * 3).fill();
+  document.font(theme.display).fontSize(11).fillColor(colors.mint).text(`CRISO.AI  ·  ${theme.name.toUpperCase()}`, margin, 82, { characterSpacing: 1.2 });
+  document.font(theme.display).fontSize(30).fillColor("#FFFFFF").text(normalizedTitle, margin, 267, { width: contentWidth, height: 112, ellipsis: true, lineGap: 5 });
   document.moveTo(margin, 378).lineTo(margin + 64, 378).lineWidth(3).strokeColor(accent).stroke();
   const firstParagraph = content.split(/\r?\n/).filter((line) => !/^\s*#{1,6}\s/.test(line)).map(stripMarkdown).find((line) => line.length > 45) || "Uma visão clara, prática e fundamentada para compreender desafios e caminhos de transformação.";
-  document.font("Helvetica").fontSize(13).fillColor("#E3EEE7").text(firstParagraph.slice(0, 360), margin, 401, { width: contentWidth * 0.72, height: 92, lineGap: 5, ellipsis: true });
-  document.font("Helvetica").fontSize(10).fillColor("#BCE7CC").text(`Pesquisa preparada em ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" }).format(new Date())}`, margin + 112, pageHeight - 86, { width: contentWidth - 112, height: 14, lineBreak: false });
+  document.font(theme.body).fontSize(13).fillColor(colors.mint).text(firstParagraph.slice(0, 360), margin, 401, { width: contentWidth * 0.72, height: 92, lineGap: 5, ellipsis: true });
+  document.font(theme.body).fontSize(10).fillColor(colors.mint).text(`Pesquisa preparada em ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" }).format(new Date())}`, margin + 112, pageHeight - 86, { width: contentWidth - 112, height: 14, lineBreak: false });
   document.restore();
 
   document.addPage({ margin });
   const drawRunningHeader = () => {
     document.rect(0, 0, pageWidth, 8).fill(accent);
-    document.font("Helvetica-Bold").fontSize(8).fillColor(colors.muted).text("CRISO.AI  ·  RELATÓRIO PESQUISADO", margin, 25, { characterSpacing: 0.7 });
+    document.font(theme.display).fontSize(8).fillColor(colors.muted).text(`CRISO.AI  ·  ${theme.name.toUpperCase()}`, margin, 25, { characterSpacing: 0.7 });
     document.moveTo(margin, 42).lineTo(pageWidth - margin, 42).lineWidth(0.6).strokeColor(colors.line).stroke();
     document.y = 60;
   };
   drawRunningHeader();
-  document.font("Helvetica-Bold").fontSize(23).fillColor(colors.forest).text("Visão geral", { width: contentWidth, lineGap: 4, paragraphGap: 10 });
+  document.font(theme.display).fontSize(23).fillColor(colors.forest).text("Visão geral", { width: contentWidth, lineGap: 4, paragraphGap: 10 });
   document.moveDown(0.6);
 
   const ensureSpace = (height: number) => {
@@ -157,7 +192,7 @@ export async function generateDesignedReportPdf(title: string, content: string):
           if (r === 0) document.rect(margin, document.y - 3, contentWidth, rowHeight).fill(colors.forest);
           else if (r % 2 === 0) document.rect(margin, document.y - 3, contentWidth, rowHeight).fill(colors.paper);
           const y = document.y + 4;
-          for (let c = 0; c < cols; c++) document.font(r === 0 ? "Helvetica-Bold" : "Helvetica").fontSize(8.5).fillColor(r === 0 ? "#FFFFFF" : colors.ink).text((tableRows[r][c] || "").slice(0, 110), margin + c * colWidth + 6, y, { width: colWidth - 12, height: rowHeight - 7, ellipsis: true, lineBreak: false });
+          for (let c = 0; c < cols; c++) document.font(r === 0 ? bodyBold : theme.body).fontSize(8.5).fillColor(r === 0 ? "#FFFFFF" : colors.ink).text((tableRows[r][c] || "").slice(0, 110), margin + c * colWidth + 6, y, { width: colWidth - 12, height: rowHeight - 7, ellipsis: true, lineBreak: false });
           document.y += rowHeight;
         }
         document.moveDown(0.5);
@@ -170,7 +205,7 @@ export async function generateDesignedReportPdf(title: string, content: string):
       ensureSpace(150);
       document.moveDown(0.55);
       document.rect(margin, document.y + 2, 4, heading[1].length === 2 ? 22 : 17).fill(accent);
-      document.font("Helvetica-Bold").fontSize(heading[1].length === 2 ? 17 : 12).fillColor(colors.forest).text(stripMarkdown(heading[2]), margin + 13, document.y, { width: contentWidth - 13, lineGap: 3 });
+      document.font(theme.display).fontSize(heading[1].length === 2 ? 17 : 12).fillColor(colors.forest).text(stripMarkdown(heading[2]), margin + 13, document.y, { width: contentWidth - 13, lineGap: 3 });
       document.moveDown(0.5);
       index++;
       continue;
@@ -179,13 +214,13 @@ export async function generateDesignedReportPdf(title: string, content: string):
     const quote = raw.match(/^>\s*(.*)$/);
     if (quote) {
       const text = stripMarkdown(quote[1]);
-      document.font("Helvetica").fontSize(10.5);
+      document.font(theme.body).fontSize(10.5);
       const height = document.heightOfString(text, { width: contentWidth - 28, lineGap: 3 }) + 20;
       ensureSpace(height);
       const y = document.y;
       document.roundedRect(margin, y - 4, contentWidth, height, 7).fill("#EFF7F0");
       document.rect(margin, y - 4, 4, height).fill(accent);
-      document.font("Helvetica").fontSize(10.5).fillColor(colors.forest).text(text, margin + 15, y + 6, { width: contentWidth - 28, lineGap: 3 });
+      document.font(theme.body).fontSize(10.5).fillColor(colors.forest).text(text, margin + 15, y + 6, { width: contentWidth - 28, lineGap: 3 });
       document.y = y + height + 4;
       index++;
       continue;
@@ -193,11 +228,11 @@ export async function generateDesignedReportPdf(title: string, content: string):
     const bullet = raw.match(/^(?:[-*]|\d+\.)\s+(.+)$/);
     const text = stripMarkdown(bullet?.[1] || raw);
     const width = contentWidth - (bullet ? 18 : 0);
-    document.font("Helvetica").fontSize(10.5);
+    document.font(theme.body).fontSize(10.5);
     const height = document.heightOfString(text, { width, lineGap: 3 }) + 5;
     ensureSpace(height + 2);
     if (bullet) document.circle(margin + 5, document.y + 7, 2.2).fill(accent);
-    document.font("Helvetica").fontSize(10.5).fillColor(colors.ink).text(text, margin + (bullet ? 17 : 0), document.y, { width, lineGap: 3, paragraphGap: 3 });
+    document.font(theme.body).fontSize(10.5).fillColor(colors.ink).text(text, margin + (bullet ? 17 : 0), document.y, { width, lineGap: 3, paragraphGap: 3 });
     document.moveDown(0.45);
     index++;
   }
@@ -208,7 +243,7 @@ export async function generateDesignedReportPdf(title: string, content: string):
     if (page === 0) continue;
     document.save();
     document.moveTo(margin, pageHeight - 130).lineTo(pageWidth - margin, pageHeight - 130).lineWidth(0.5).strokeColor(colors.line).stroke();
-    document.font("Helvetica").fontSize(8).fillColor(colors.muted).text(normalizedTitle.slice(0, 70), margin, pageHeight - 118, { width: contentWidth * 0.72, height: 12, lineBreak: false });
+    document.font(theme.body).fontSize(8).fillColor(colors.muted).text(normalizedTitle.slice(0, 70), margin, pageHeight - 118, { width: contentWidth * 0.72, height: 12, lineBreak: false });
     document.text(`${page} / ${range.count - 1}`, pageWidth - margin - 50, pageHeight - 118, { width: 50, height: 12, align: "right", lineBreak: false });
     document.restore();
   }
