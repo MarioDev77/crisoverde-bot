@@ -32,6 +32,10 @@ export interface OverviewMetrics {
   outputTokens: number;
   totalTokens: number;
   averageLatencyMs: number | null;
+  averageRequestLatencyMs: number | null;
+  p95RequestLatencyMs: number | null;
+  averageSearchLatencyMs: number | null;
+  averageFirstTokenLatencyMs: number | null;
   estimatedCostUsd: number | null;
   topTopics: Array<{ topic: string; count: number }>;
   positiveRatings: number;
@@ -110,7 +114,12 @@ export async function getOverview(): Promise<OverviewMetrics> {
       COALESCE(SUM(prompt_tokens), 0)::bigint AS prompt_tokens,
       COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens,
       COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
-      ROUND(AVG(latency_ms) FILTER (WHERE latency_ms IS NOT NULL))::int AS average_latency_ms
+      ROUND(AVG(latency_ms) FILTER (WHERE latency_ms IS NOT NULL))::int AS average_latency_ms,
+      ROUND(AVG(request_latency_ms) FILTER (WHERE request_latency_ms > 0))::int AS average_request_latency_ms,
+      (PERCENTILE_DISC(0.95) WITHIN GROUP (ORDER BY request_latency_ms)
+        FILTER (WHERE request_latency_ms > 0))::int AS p95_request_latency_ms,
+      ROUND(AVG(search_latency_ms) FILTER (WHERE search_latency_ms > 0))::int AS average_search_latency_ms,
+      ROUND(AVG(first_token_latency_ms) FILTER (WHERE first_token_latency_ms IS NOT NULL))::int AS average_first_token_latency_ms
       FROM chat_events`),
     pool.query(`SELECT topic, COUNT(*)::int AS count FROM chat_events
       WHERE topic IS NOT NULL GROUP BY topic ORDER BY count DESC, topic ASC LIMIT 8`),
@@ -141,6 +150,10 @@ export async function getOverview(): Promise<OverviewMetrics> {
     outputTokens,
     totalTokens: Number(usage.total_tokens ?? 0),
     averageLatencyMs: usage.average_latency_ms === null ? null : Number(usage.average_latency_ms),
+    averageRequestLatencyMs: usage.average_request_latency_ms === null ? null : Number(usage.average_request_latency_ms),
+    p95RequestLatencyMs: usage.p95_request_latency_ms === null ? null : Number(usage.p95_request_latency_ms),
+    averageSearchLatencyMs: usage.average_search_latency_ms === null ? null : Number(usage.average_search_latency_ms),
+    averageFirstTokenLatencyMs: usage.average_first_token_latency_ms === null ? null : Number(usage.average_first_token_latency_ms),
     estimatedCostUsd: pricesConfigured ? (promptTokens * promptPrice + outputTokens * outputPrice) / 1_000_000 : null,
     topTopics: topicsRes.rows.map((row) => ({ topic: row.topic, count: Number(row.count) })),
     positiveRatings: Number(feedbackRes.rows[0].positive ?? 0),

@@ -88,6 +88,12 @@ export async function initAuthDB(): Promise<void> {
       total_tokens INTEGER NOT NULL DEFAULT 0,
       model TEXT,
       latency_ms INTEGER,
+      request_latency_ms INTEGER,
+      first_token_latency_ms INTEGER,
+      search_latency_ms INTEGER,
+      knowledge_latency_ms INTEGER,
+      prompt_prep_latency_ms INTEGER,
+      attempts INTEGER,
       topic TEXT
     )
   `);
@@ -98,6 +104,12 @@ export async function initAuthDB(): Promise<void> {
   await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS total_tokens INTEGER NOT NULL DEFAULT 0`);
   await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS model TEXT`);
   await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS latency_ms INTEGER`);
+  await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS request_latency_ms INTEGER`);
+  await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS first_token_latency_ms INTEGER`);
+  await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS search_latency_ms INTEGER`);
+  await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS knowledge_latency_ms INTEGER`);
+  await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS prompt_prep_latency_ms INTEGER`);
+  await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS attempts INTEGER`);
   await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS topic TEXT`);
 
   await pool.query(`
@@ -236,18 +248,30 @@ export interface ChatUsageEvent {
   totalTokens?: number;
   model?: string;
   latencyMs?: number;
+  requestLatencyMs?: number;
+  firstTokenLatencyMs?: number | null;
+  searchLatencyMs?: number;
+  knowledgeLatencyMs?: number;
+  promptPrepLatencyMs?: number;
+  attempts?: number;
   /** Categoria agregada, sem guardar a pergunta nem conteúdo pessoal. */
   topic?: string;
 }
 
 export async function logChatEvent(userId: string, usage: ChatUsageEvent = {}): Promise<void> {
   try {
-    const safeInt = (value: number | undefined) => Number.isFinite(value) && value! > 0 ? Math.floor(value!) : 0;
+    const safeInt = (value: number | null | undefined) => Number.isFinite(value) && value! > 0 ? Math.floor(value!) : 0;
     await pool.query(
-      `INSERT INTO chat_events (user_id, prompt_tokens, output_tokens, total_tokens, model, latency_ms, topic)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      `INSERT INTO chat_events (user_id, prompt_tokens, output_tokens, total_tokens, model, latency_ms,
+        request_latency_ms, first_token_latency_ms, search_latency_ms, knowledge_latency_ms, prompt_prep_latency_ms, attempts, topic)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
       [userId, safeInt(usage.promptTokens), safeInt(usage.outputTokens), safeInt(usage.totalTokens),
-        usage.model?.slice(0, 100) ?? null, safeInt(usage.latencyMs) || null, usage.topic?.slice(0, 40) ?? null]
+        usage.model?.slice(0, 100) ?? null, safeInt(usage.latencyMs) || null,
+        safeInt(usage.requestLatencyMs) || null,
+        usage.firstTokenLatencyMs === 0 ? 0 : safeInt(usage.firstTokenLatencyMs) || null,
+        safeInt(usage.searchLatencyMs) || null, safeInt(usage.knowledgeLatencyMs) || null,
+        safeInt(usage.promptPrepLatencyMs) || null, safeInt(usage.attempts) || null,
+        usage.topic?.slice(0, 40) ?? null]
     );
   } catch (err) {
     logger.error("Falha ao registrar chat_event", { err: String(err) });

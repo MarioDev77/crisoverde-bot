@@ -92,6 +92,10 @@ export interface GenerateInput {
   maxOutputTokens?: number;
   /** Dobra o tempo limite por chamada (saídas longas e estruturadas, como o quiz). */
   extendedTimeout?: boolean;
+  /** Optional incremental text sink for interactive chat; never include thought parts. */
+  onText?: (chunk: string) => void;
+  /** Tied to a disconnected browser request so generation stops and does not waste quota. */
+  signal?: AbortSignal;
 }
 
 export interface UsageInfo {
@@ -148,7 +152,17 @@ export class AIProviderError extends Error {
 
 // ─── Utilitários ──────────────────────────────────────────────────────────────
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number): Promise<void> => new Promise<void>((resolve) => setTimeout(resolve, ms));
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (!signal) return sleep(ms);
+  if (signal.aborted) return Promise.reject(new AIProviderError("timeout", "Requisição cancelada"));
+  return new Promise((resolve, reject) => {
+    const onAbort = () => { clearTimeout(timer); reject(new AIProviderError("timeout", "Requisição cancelada")); };
+    const timer = setTimeout(() => { signal.removeEventListener("abort", onAbort); resolve(); }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+    if (signal.aborted) onAbort();
+  });
+}
 
 /** Extrai "30s" / "30.5s" de error.details[].retryDelay, quando o Google informa. */
 function parseRetryDelay(body: any): number | undefined {
@@ -205,6 +219,64 @@ interface CallOptions {
   timeoutMs: number;
   /** Sobrescreve GEMINI_MAX_OUTPUT_TOKENS (usado ao recuperar de resposta vazia por limite de tokens). */
   maxOutputTokens?: number;
+  onText?: (chunk: string) => void;
+  signal?: AbortSignal;
+}
+
+async function parseSseResponse(res: Response, model: string, onText: (chunk: string) => void): Promise<Omit<GenerateResult, "latencyMs" | "attempts">> {
+  if (!res.body) throw new AIProviderError("unavailable", "Gemini retornou um fluxo vazio");
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let text = "";
+  let finishReason = "";
+  let blockReason = "";
+  let usageMetadata: any = {};
+
+  const consume = (line: string) => {
+    if (!line.startsWith("data:")) return;
+    const raw = line.slice(5).trim();
+    if (!raw || raw === "[DONE]") return;
+    let data: any;
+    try { data = JSON.parse(raw); } catch { return; }
+    const candidate = data?.candidates?.[0];
+    if (candidate?.finishReason) finishReason = String(candidate.finishReason);
+    if (data?.promptFeedback?.blockReason) blockReason = String(data.promptFeedback.blockReason);
+    if (data?.usageMetadata) usageMetadata = data.usageMetadata;
+    const parts: any[] = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
+    for (const part of parts) {
+      if (typeof part?.text !== "string" || part.thought) continue;
+      text += part.text;
+      onText(part.text);
+    }
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) consume(line.replace(/\r$/, ""));
+      if (done) break;
+    }
+    if (buffer) consume(buffer.replace(/\r$/, ""));
+  } finally {
+    reader.releaseLock();
+  }
+
+  const um = usageMetadata ?? {};
+  const usage: UsageInfo = {
+    promptTokens: um.promptTokenCount,
+    outputTokens: um.candidatesTokenCount,
+    thoughtsTokens: um.thoughtsTokenCount,
+    totalTokens: um.totalTokenCount,
+  };
+  const cleanText = text.trim();
+  if (!finishReason && !blockReason) throw new AIProviderError("unavailable", "O fluxo do Gemini terminou antes do evento final");
+  const blockedFinish = ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "IMAGE_SAFETY"].includes(finishReason);
+  const blocked = (!!blockReason && blockReason !== "BLOCK_REASON_UNSPECIFIED") || (blockedFinish && !cleanText);
+  return { text: cleanText, truncated: finishReason === "MAX_TOKENS", blocked, model, usage };
 }
 
 async function callOnce(cfg: GeminiConfig, input: GenerateInput, opts: CallOptions): Promise<Omit<GenerateResult, "latencyMs" | "attempts">> {
@@ -219,56 +291,48 @@ async function callOnce(cfg: GeminiConfig, input: GenerateInput, opts: CallOptio
     generationConfig,
   };
 
-  let res: Response;
+  const streaming = !!opts.onText;
+  const controller = new AbortController();
+  const forwardAbort = () => controller.abort(opts.signal?.reason);
+  if (opts.signal?.aborted) forwardAbort();
+  else opts.signal?.addEventListener("abort", forwardAbort, { once: true });
+  const timeout = setTimeout(() => controller.abort(new DOMException("Request timed out", "TimeoutError")), opts.timeoutMs);
   try {
-    res = await fetch(`${cfg.baseUrl}/models/${encodeURIComponent(opts.model)}:generateContent`, {
+    const res = await fetch(`${cfg.baseUrl}/models/${encodeURIComponent(opts.model)}:${streaming ? "streamGenerateContent?alt=sse" : "generateContent"}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-goog-api-key": cfg.apiKey },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(opts.timeoutMs),
+      signal: controller.signal,
     });
-  } catch (err) {
-    const name = (err as Error)?.name;
-    if (name === "TimeoutError" || name === "AbortError") {
-      throw new AIProviderError("timeout", `Gemini excedeu ${opts.timeoutMs}ms`);
+    if (!res.ok) {
+      let errorBody: any = null;
+      try { errorBody = await res.json(); } catch { /* classifica pelo status */ }
+      throw classifyHttpError(res.status, errorBody, res.headers);
     }
+    if (opts.onText) return await parseSseResponse(res, opts.model, opts.onText);
+
+    const data: any = await res.json().catch(() => null);
+    const candidate = data?.candidates?.[0];
+    const finishReason: string = String(candidate?.finishReason ?? "");
+    const blockReason: string = String(data?.promptFeedback?.blockReason ?? "");
+    // Ignora partes de "pensamento" — só o texto final vai ao usuário.
+    const parts: any[] = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
+    const text = parts.filter((p) => typeof p?.text === "string" && !p?.thought).map((p) => p.text).join("").trim();
+    const um = data?.usageMetadata ?? {};
+    const usage: UsageInfo = { promptTokens: um.promptTokenCount, outputTokens: um.candidatesTokenCount, thoughtsTokens: um.thoughtsTokenCount, totalTokens: um.totalTokenCount };
+    const blockedFinish = ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "IMAGE_SAFETY"].includes(finishReason);
+    const blocked = (!!blockReason && blockReason !== "BLOCK_REASON_UNSPECIFIED") || (blockedFinish && !text);
+    return { text, truncated: finishReason === "MAX_TOKENS", blocked, model: opts.model, usage };
+  } catch (err) {
+    if (err instanceof AIProviderError) throw err;
+    const name = (err as Error)?.name;
+    if (name === "TimeoutError" || name === "AbortError") throw new AIProviderError("timeout", `Gemini excedeu ${opts.timeoutMs}ms`);
     // erros de rede (ECONNRESET, "fetch failed", "other side closed"...) → instabilidade transitória
     throw new AIProviderError("unavailable", `Falha de rede ao chamar Gemini: ${String((err as Error)?.message ?? err)}`);
+  } finally {
+    clearTimeout(timeout);
+    opts.signal?.removeEventListener("abort", forwardAbort);
   }
-
-  let data: any = null;
-  try {
-    data = await res.json();
-  } catch {
-    /* corpo não-JSON: tratado abaixo */
-  }
-
-  if (!res.ok) throw classifyHttpError(res.status, data, res.headers);
-
-  const candidate = data?.candidates?.[0];
-  const finishReason: string = String(candidate?.finishReason ?? "");
-  const blockReason: string = String(data?.promptFeedback?.blockReason ?? "");
-
-  // Ignora partes de "pensamento" (thought: true) — só o texto final vai ao usuário.
-  const parts: any[] = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
-  const text = parts
-    .filter((p) => typeof p?.text === "string" && !p?.thought)
-    .map((p) => p.text)
-    .join("")
-    .trim();
-
-  const um = data?.usageMetadata ?? {};
-  const usage: UsageInfo = {
-    promptTokens: um.promptTokenCount,
-    outputTokens: um.candidatesTokenCount,
-    thoughtsTokens: um.thoughtsTokenCount,
-    totalTokens: um.totalTokenCount,
-  };
-
-  const blockedFinish = ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "IMAGE_SAFETY"].includes(finishReason);
-  const blocked = (!!blockReason && blockReason !== "BLOCK_REASON_UNSPECIFIED") || (blockedFinish && !text);
-
-  return { text, truncated: finishReason === "MAX_TOKENS", blocked, model: opts.model, usage };
 }
 
 // ─── Chamada com retry, fallback e prazo total ───────────────────────────────
@@ -329,7 +393,7 @@ export function _resetGeminiState(): void {
  * liberar em vez de mandar a requisição e tomar 429; se a espera for maior, falha logo com rate_limit
  * e o tempo que falta — a pessoa vê "tente em Xs" em vez de esperar à toa.
  */
-async function reserveCallSlot(maxRpm: number, budgetMs: number): Promise<void> {
+async function reserveCallSlot(maxRpm: number, budgetMs: number, signal?: AbortSignal): Promise<void> {
   if (maxRpm <= 0) return;
   while (true) {
     const now = Date.now();
@@ -342,7 +406,7 @@ async function reserveCallSlot(maxRpm: number, budgetMs: number): Promise<void> 
     if (waitMs > Math.min(RPM_MAX_WAIT_MS, budgetMs)) {
       throw new AIProviderError("rate_limit", `Controle local de ritmo (${maxRpm}/min)`, { retryAfterSeconds: Math.ceil(waitMs / 1000) });
     }
-    await sleep(waitMs + 20);
+    await sleepWithSignal(waitMs + 20, signal);
   }
 }
 
@@ -378,6 +442,7 @@ export async function generate(input: GenerateInput): Promise<GenerateResult> {
   let attempts = 0;
   let lastError: AIProviderError | undefined;
   const modelErrors: AIProviderError[] = [];
+  let streamedAny = false;
 
   // Modelos que NÃO estão em pausa vêm primeiro (mantendo a ordem de preferência); os em pausa ficam por último.
   const all = [cfg.model, ...cfg.fallbackModels];
@@ -413,8 +478,12 @@ export async function generate(input: GenerateInput): Promise<GenerateResult> {
       if (thinkingLevel && rejectedThinking.has(`${model}|${thinkingLevel}`)) thinkingLevel = undefined;
 
       try {
-        await reserveCallSlot(cfg.maxRpm, remaining);
-        const out = await callOnce(cfg, input, { model, thinkingLevel, maxOutputTokens, timeoutMs: Math.min(callTimeoutMs, remaining) });
+        await reserveCallSlot(cfg.maxRpm, remaining, input.signal);
+        const out = await callOnce(cfg, input, {
+          model, thinkingLevel, maxOutputTokens, timeoutMs: Math.min(callTimeoutMs, remaining),
+          onText: input.onText ? (chunk) => { streamedAny = true; input.onText!(chunk); } : undefined,
+          signal: input.signal,
+        });
 
         if (out.text || out.blocked) {
           const result: GenerateResult = { ...out, latencyMs: Date.now() - startedAt, attempts };
@@ -441,6 +510,9 @@ export async function generate(input: GenerateInput): Promise<GenerateResult> {
         const e = err instanceof AIProviderError ? err : new AIProviderError("unknown", String((err as Error)?.message ?? err));
         lastError = e;
 
+        // Depois de enviar texto parcial não podemos repetir/fazer fallback: isso duplicaria a resposta.
+        if (input.signal?.aborted || streamedAny) throw e;
+
         if (e.kind === "bad_request" && thinkingLevel) {
           logger.warn("Gemini recusou thinkingConfig — repetindo sem ele", { model, level: thinkingLevel, error: e.message });
           rejectedThinking.add(`${model}|${thinkingLevel}`);
@@ -452,14 +524,14 @@ export async function generate(input: GenerateInput): Promise<GenerateResult> {
         if (retryable && transientTries < maxTransientRetries) {
           const wait = jitter(BACKOFF_MS[transientTries++]);
           logger.warn("Falha transitória no Gemini — tentando de novo", { model, kind: e.kind, wait, error: e.message });
-          await sleep(wait);
+          await sleepWithSignal(wait, input.signal);
           continue;
         }
         if (e.kind === "rate_limit" && !hasAlternative && !e.daily && !rateRetried && e.retryAfterSeconds && e.retryAfterSeconds <= RATE_RETRY_MAX_WAIT_S && deadline - Date.now() > e.retryAfterSeconds * 1000 + 1700) {
           // Cota por MINUTO com espera curta e SEM reserva: vale esperar e repetir uma vez (cota diária não volta em segundos).
           rateRetried = true;
           logger.warn("Gemini 429 por minuto — esperando e repetindo uma vez", { model, wait: e.retryAfterSeconds, quotaId: e.quotaId });
-          await sleep(e.retryAfterSeconds * 1000 + 200);
+          await sleepWithSignal(e.retryAfterSeconds * 1000 + 200, input.signal);
           continue;
         }
         if (e.kind === "auth") throw e; // a chave vale para todos os modelos

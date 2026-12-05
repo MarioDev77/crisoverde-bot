@@ -53,6 +53,8 @@ export function useConversations() {
     setActiveId(id); return id;
   }, []);
   const append = useCallback((id: string, message: UiMessage) => setConversations(prev => prev.map(c => c.id === id ? { ...c, messages: [...c.messages, message], updatedAt: Date.now() } : c)), []);
+  const updateMessage = useCallback((id: string, messageId: string, patch: Partial<UiMessage>) => setConversations(prev => prev.map(c => c.id === id ? { ...c, messages: c.messages.map(m => m.id === messageId ? { ...m, ...patch } : m), updatedAt: Date.now() } : c)), []);
+  const removeMessage = useCallback((id: string, messageId: string) => setConversations(prev => prev.map(c => c.id === id ? { ...c, messages: c.messages.filter(m => m.id !== messageId), updatedAt: Date.now() } : c)), []);
   const replaceId = useCallback((oldId: string, newId: string) => {
     setConversations(prev => prev.map(c => c.id === oldId ? { ...c, id: newId, loaded: true } : c));
     setActiveId(cur => cur === oldId ? newId : cur);
@@ -65,6 +67,6 @@ export function useConversations() {
     if (!id.startsWith("local_")) await api.del(`/conversations/${id}`);
     setConversations(prev => prev.filter(c => c.id !== id)); setActiveId(cur => cur === id ? null : cur);
   }, []);
-  return { conversations, activeId, active, startNew, select, reload, create, append, replaceId, rename, remove, refresh };
+  return { conversations, activeId, active, startNew, select, reload, create, append, updateMessage, removeMessage, replaceId, rename, remove, refresh };
 }
 export type ConversationsStore = ReturnType<typeof useConversations>;

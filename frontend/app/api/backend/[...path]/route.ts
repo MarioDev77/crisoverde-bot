@@ -51,6 +51,7 @@ async function proxy(request: NextRequest, { params }: RouteContext): Promise<Re
       ...(body ? { body } : {}),
       cache: "no-store",
       redirect: "manual",
+      signal: request.signal,
     });
     const responseHeaders = new Headers();
     for (const name of ["content-type", "retry-after", "x-ratelimit-limit", "x-ratelimit-remaining", "x-security-warning"]) {
@@ -66,6 +67,7 @@ async function proxy(request: NextRequest, { params }: RouteContext): Promise<Re
       headers: responseHeaders,
     });
   } catch {
+    if (request.signal.aborted) return new Response(null, { status: 499 });
     return NextResponse.json({ error: "Não foi possível conectar ao serviço.", code: "BACKEND_UNAVAILABLE" }, { status: 502 });
   }
 }

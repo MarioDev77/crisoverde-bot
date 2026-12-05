@@ -1,5 +1,5 @@
 import { Router, Request, Response } from "express";
-import { getReply } from "./ai/chat";
+import { getReply, isSimpleGreeting } from "./ai/chat";
 import { conversationsRouter, persistTurn } from "./conversations";
 import { AIProviderError, generate, getGeminiConfig } from "./ai/gemini";
 import { createMemoryRouter } from "./memoryRoutes";
@@ -9,7 +9,7 @@ import { checkChatQuota } from "./usageLimit";
 import { filterTrustedHistory, signReply } from "./historyAuth";
 import { isSearchProviderConfigured } from "./search";
 import { ChatMessage, ChatModeId, ChatRequest, ChatResponse, ErrorResponse, SecurityStatus } from "./types";
-import { respondAIProviderError } from "./aiErrors";
+import { publicAIError, respondAIProviderError } from "./aiErrors";
 import { MODE_INSTRUCTIONS, isChatMode, modeForcesSearch } from "./education/modes";
 import {
   extractFromMessage,
@@ -265,6 +265,9 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
     };
     return res.status(400).json(err);
   }
+  if (!Array.isArray(history)) {
+    return res.status(400).json({ error: "O histórico enviado é inválido.", code: "INVALID_HISTORY" });
+  }
 
   // Limite diário de uso (custo): por usuário e, opcionalmente, global.
   const quota = await checkChatQuota(sid, req.user!.role);
@@ -314,6 +317,7 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
   }
   const safeMode: ChatModeId = isChatMode(mode) ? mode : "auto";
   const promptMessage = `${MODE_INSTRUCTIONS[safeMode]}\n${cleanMessage}${attachmentText}`.trim();
+  const fastGreeting = safeMode === "auto" && history.length === 0 && attachments.length === 0 && isSimpleGreeting(cleanMessage);
 
   logger.info("Nova mensagem recebida", {
     userId: sid,
@@ -323,12 +327,30 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
   });
 
   const tStart = Date.now();
+  const wantsStream = (req.headers.accept ?? "").includes("text/event-stream");
+  const streamAbort = new AbortController();
+  let streamStarted = false;
+  let streamedText = false;
+  const sendStreamEvent = (event: Record<string, unknown>) => {
+    if (!res.destroyed) res.write(`data: ${JSON.stringify(event)}\n\n`);
+  };
+  if (wantsStream) {
+    res.status(200).set({
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+    res.flushHeaders();
+    streamStarted = true;
+    res.on("close", () => { if (!res.writableEnded) streamAbort.abort(); });
+  }
   try {
-    const memory = await getMemory(sid);
+    const memory = fastGreeting ? undefined : await getMemory(sid);
     // Mensagem com padrão de injeção detectado NÃO alimenta a memória.
     const suspicious = (req.detectedPatterns?.length ?? 0) > 0;
-    const updatedMemory = suspicious ? memory : extractFromMessage(cleanMessage, memory);
-    await saveMemory(sid, updatedMemory);
+    const updatedMemory = fastGreeting ? undefined : suspicious ? memory! : extractFromMessage(cleanMessage, memory!);
+    if (!fastGreeting) await saveMemory(sid, updatedMemory!);
 
     // Só turnos "assistant" assinados por este servidor para ESTE usuário entram no contexto.
     const trustedHistory = filterTrustedHistory(history, sid) as ChatMessage[];
@@ -337,20 +359,35 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
       // A busca usa só o que a pessoa escreveu (nunca a instrução do modo nem o texto de anexos).
       searchQuery: cleanMessage,
       forceSearch: modeForcesSearch(safeMode),
+      fastGreeting,
+      ...(wantsStream ? {
+        signal: streamAbort.signal,
+        onText: (text: string) => {
+          streamedText = true;
+          sendStreamEvent({ type: "delta", text });
+        },
+      } : {}),
     });
     const aiMs = Date.now() - tAi;
 
     // A mensagem só entra na cota diária depois que a IA respondeu: falhas do provedor
     // (429/503) e cliques em "Tentar de novo" não gastam as mensagens do dia da pessoa.
-    void logChatEvent(sid, { ...meta?.usage, model: meta?.model, latencyMs: meta?.latencyMs, topic: classifyChatTopic(cleanMessage) });
-
     let savedConversationId: string | undefined;
+    const tPersist = Date.now();
     try {
       const savedUserText = cleanMessage + (attachments.length ? `\n\n[Anexos: ${attachments.map((a: { name: string }) => String(a.name).replace(/[\\/\r\n]/g, "_").slice(0, 120)).join(", ")}]` : "");
       savedConversationId = await persistTurn(sid, typeof conversationId === "string" ? conversationId : undefined, savedUserText, reply, signReply(sid, reply));
     } catch (persistError) {
       logger.error("Não foi possível persistir a conversa", { userId: sid, error: String(persistError) });
     }
+    const persistMs = Date.now() - tPersist;
+    const requestLatencyMs = Date.now() - tStart;
+    void logChatEvent(sid, {
+      ...meta?.usage, model: meta?.model, latencyMs: meta?.latencyMs,
+      requestLatencyMs, searchLatencyMs: meta?.searchLatencyMs, knowledgeLatencyMs: meta?.knowledgeLatencyMs,
+      firstTokenLatencyMs: meta?.firstTokenLatencyMs, promptPrepLatencyMs: meta?.promptPrepLatencyMs,
+      attempts: meta?.attempts, topic: classifyChatTopic(cleanMessage),
+    });
 
     const response: ChatResponse = {
       reply,
@@ -365,10 +402,35 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
       userId: sid,
       prepMs: tAi - tStart, // banco + busca na web, antes de chamar a IA
       aiMs, //                  getReply (busca na web, se houver, + Gemini)
-      totalMs: Date.now() - tStart,
+      searchMs: meta?.searchLatencyMs ?? 0,
+      knowledgeMs: meta?.knowledgeLatencyMs ?? 0,
+      promptPrepMs: meta?.promptPrepLatencyMs ?? 0,
+      geminiMs: meta?.latencyMs ?? 0,
+      firstTokenMs: meta?.firstTokenLatencyMs ?? null,
+      attempts: meta?.attempts ?? 0,
+      persistMs,
+      totalMs: requestLatencyMs,
     });
+    if (streamStarted) {
+      // Caminhos sem chunks do provedor (p.ex. saudação local ou bloqueio) também concluem no mesmo protocolo.
+      if (!streamedText) sendStreamEvent({ type: "delta", text: reply });
+      sendStreamEvent({ type: "done", response });
+      return res.end();
+    }
     return res.status(200).json(response);
   } catch (error: unknown) {
+    if (streamAbort.signal.aborted) return;
+    if (streamStarted) {
+      const failure = publicAIError(error);
+      logger.error("Falha no chat em streaming", {
+        kind: error instanceof AIProviderError ? error.kind : "internal",
+        status: failure?.status ?? 500,
+        elapsedMs: Date.now() - tStart,
+      });
+      sendStreamEvent({ type: "error", status: failure?.status ?? 500,
+        body: failure?.body ?? { error: "Erro interno ao processar sua mensagem. Tente novamente.", code: "API_ERROR", timestamp: new Date().toISOString() } });
+      return res.end();
+    }
     if (respondAIProviderError(res, error)) return;
 
     logger.error("Erro ao processar /chat", { error: String(error) });

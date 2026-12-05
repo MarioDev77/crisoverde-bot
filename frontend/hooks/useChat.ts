@@ -79,9 +79,11 @@ export function useChat(store: ConversationsStore, searchEnabled: boolean) {
       setTypingId(null); // um novo envio completa na hora a resposta anterior
       setPendingId(convId);
       setSearching(searchEnabled && looksLikeSearch(text));
+      let partialReplyId: string | null = null;
+      let partialReplyText = "";
 
       try {
-        const data = await api.post<ChatResponse>(
+        const data = await api.stream<ChatResponse>(
           "/chat",
           {
             message: text,
@@ -96,13 +98,27 @@ export function useChat(store: ConversationsStore, searchEnabled: boolean) {
                   : { role: m.role, content: m.content }
               ),
           },
-          { signal: controller.signal }
+          {
+            signal: controller.signal,
+            onText: (chunk) => {
+              setSearching(false);
+              partialReplyText += chunk;
+              if (!partialReplyId) {
+                partialReplyId = uid();
+                append(convId, { id: partialReplyId, role: "assistant", content: partialReplyText });
+              } else {
+                store.updateMessage(convId, partialReplyId, {
+                  content: partialReplyText,
+                });
+              }
+            },
+          }
         );
         const finalId = data.conversationId && data.conversationId !== convId ? data.conversationId : convId;
         if (finalId !== convId) { store.replaceId(convId, finalId); }
-        const replyId = uid();
-        append(finalId, { id: replyId, role: "assistant", content: data.reply, sources: data.sources, sig: data.sig });
-        setTypingId(replyId);
+        const replyId = partialReplyId ?? uid();
+        if (partialReplyId) store.updateMessage(finalId, replyId, { content: data.reply, sources: data.sources, sig: data.sig });
+        else append(finalId, { id: replyId, role: "assistant", content: data.reply, sources: data.sources, sig: data.sig });
         if (data.conversationId) void store.refresh();
       } catch (err) {
         if (controller.signal.aborted) {
@@ -153,11 +169,15 @@ export function useChat(store: ConversationsStore, searchEnabled: boolean) {
   const retry = useCallback(() => {
     const current = activeRef.current;
     if (!current || sendingRef.current) return;
-    const last = current.messages[current.messages.length - 1];
-    if (!last || last.role !== "user") return;
+    const userIndex = current.messages.map((message) => message.role).lastIndexOf("user");
+    if (userIndex < 0) return;
+    const last = current.messages[userIndex];
     const prev = lastSendRef.current && lastSendRef.current.text === last.content ? lastSendRef.current : null;
-    void submit(current.id, last.content, current.messages.slice(0, -1), prev?.attachments ?? [], prev?.mode ?? "auto");
-  }, [submit]);
+    const partial = current.messages[userIndex + 1];
+    const base = current.messages.slice(0, userIndex);
+    if (partial?.role === "assistant" && !partial.sig) store.removeMessage(current.id, partial.id);
+    void submit(current.id, last.content, base, prev?.attachments ?? [], prev?.mode ?? "auto");
+  }, [submit, store]);
 
   /** Interrompe a espera pela resposta. O servidor pode já ter contado a mensagem na cota diária. */
   const stop = useCallback(() => abortRef.current?.abort(), []);

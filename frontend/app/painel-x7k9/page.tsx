@@ -102,7 +102,7 @@ export default function AdminDashboardPage() {
 
       {overview && (
         <>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <StatCard
             label="Usuários totais"
             value={overview.totalUsers}
@@ -129,7 +129,11 @@ export default function AdminDashboardPage() {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <StatCard label="Tokens processados" value={overview.totalTokens.toLocaleString("pt-BR")} hint={`Entrada ${overview.promptTokens.toLocaleString("pt-BR")} · saída ${overview.outputTokens.toLocaleString("pt-BR")}`} />
           <StatCard label="Custo estimado (USD)" value={overview.estimatedCostUsd === null ? "—" : `$${overview.estimatedCostUsd.toFixed(4)}`} hint={overview.estimatedCostUsd === null ? "Configure os preços por milhão de tokens" : "estimativa acumulada"} tone="gold" />
-          <StatCard label="Latência média da IA" value={overview.averageLatencyMs === null ? "—" : `${overview.averageLatencyMs} ms`} />
+          <StatCard label="Resposta média" value={overview.averageRequestLatencyMs === null ? "—" : `${overview.averageRequestLatencyMs} ms`} hint="Requisição completa, incluindo persistência" />
+          <StatCard label="Resposta lenta (P95)" value={overview.p95RequestLatencyMs === null ? "—" : `${overview.p95RequestLatencyMs} ms`} hint="5% das respostas demoram mais" />
+          <StatCard label="Gemini (média)" value={overview.averageLatencyMs === null ? "—" : `${overview.averageLatencyMs} ms`} />
+          <StatCard label="Busca (média)" value={overview.averageSearchLatencyMs === null ? "—" : `${overview.averageSearchLatencyMs} ms`} />
+          <StatCard label="Primeiro trecho" value={overview.averageFirstTokenLatencyMs === null ? "—" : `${overview.averageFirstTokenLatencyMs} ms`} hint="Tempo até começar a resposta" />
           <div className="card flex items-center gap-3 p-4">
             <span className={`flex h-10 w-10 items-center justify-center rounded-full ${health?.status === "ok" ? "bg-forest/10 text-forest" : "bg-rust/10 text-rust"}`}><Activity size={18} /></span>
             <div><p className="text-xs text-ink/55">API</p><p className="font-semibold">{health?.status === "ok" ? "Online" : "Indisponível"}</p><p className="text-xs text-ink/50">Pesquisa {health?.search === "on" ? "ativa" : "desativada"}</p></div>

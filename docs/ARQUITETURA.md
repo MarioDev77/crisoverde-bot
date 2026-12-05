@@ -21,6 +21,10 @@ Quando a cota diária do provedor Gemini se esgota, a API devolve `AI_QUOTA_DAIL
 quando o limite diário configurado para a conta ou para o app acaba, devolve `DAILY_LIMIT`. O chat exibe o
 texto recebido como alerta. Respostas truncadas pelo teto de saída informam que foram cortadas e permitem
 pedir continuação; isso é diferente de esgotar a cota diária do serviço.
+O chat do navegador solicita a resposta por SSE para exibir texto incrementalmente; integrações que pedem
+JSON continuam recebendo a resposta completa. Saudações isoladas (`oi`, `olá`, `bom dia` etc.) recebem uma
+resposta local breve, sem consultar memória, busca nem Gemini. A telemetria guarda tempos agregados por etapa,
+modelo, número de tentativas e tokens, nunca a pergunta enviada.
 
 ## Estado frente ao plano (fases 1–7)
 

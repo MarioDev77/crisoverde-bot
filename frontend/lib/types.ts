@@ -44,6 +44,10 @@ export interface OverviewMetrics {
   outputTokens: number;
   totalTokens: number;
   averageLatencyMs: number | null;
+  averageRequestLatencyMs: number | null;
+  p95RequestLatencyMs: number | null;
+  averageSearchLatencyMs: number | null;
+  averageFirstTokenLatencyMs: number | null;
   estimatedCostUsd: number | null;
   topTopics: Array<{ topic: string; count: number }>;
   positiveRatings: number;

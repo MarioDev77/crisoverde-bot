@@ -15,7 +15,8 @@ export interface GetReplyResult {
   reply: string;
   sources?: SourceRef[];
   /** Telemetria da chamada (usada pela suíte de avaliação e por logs; a rota /chat não a expõe ao cliente). */
-  meta?: Pick<GenerateResult, "model" | "latencyMs" | "attempts" | "usage" | "truncated" | "blocked">;
+  meta?: Pick<GenerateResult, "model" | "latencyMs" | "attempts" | "usage" | "truncated" | "blocked">
+    & { searchLatencyMs: number; knowledgeLatencyMs: number; promptPrepLatencyMs: number; pipelineLatencyMs: number; firstTokenLatencyMs: number | null; fastPath?: boolean };
 }
 
 const BLOCKED_REPLY =
@@ -53,6 +54,16 @@ export interface GetReplyOptions {
   searchQuery?: string;
   /** Pesquisa mesmo que a pergunta não tenha palavras de "dado atual" (ex.: modo de recomendação de conteúdos). */
   forceSearch?: boolean;
+  /** Só a rota autenticada liga isso após validar uma saudação pura sem anexos/histórico. */
+  fastGreeting?: boolean;
+  onText?: (chunk: string) => void;
+  signal?: AbortSignal;
+}
+
+/** Saudações isoladas podem receber resposta local: não há pergunta para o modelo pesquisar ou raciocinar. */
+export function isSimpleGreeting(text: string): boolean {
+  const normalized = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+  return /^(oi|ola|bom dia|boa tarde|boa noite|e ai|opa|hello|hi|hey|tudo bem|como vai)[!?.…\s]*$/.test(normalized);
 }
 
 export async function getReply(
@@ -62,6 +73,29 @@ export async function getReply(
   attachmentParts?: GeminiTurn["parts"],
   opts: GetReplyOptions = {}
 ): Promise<GetReplyResult> {
+  const pipelineStarted = Date.now();
+  if (history.length === 0 && !attachmentParts?.length && !opts.forceSearch && (opts.fastGreeting || isSimpleGreeting(userMessage))) {
+    const reply = "Oi! 🌿 Como posso ajudar você hoje?";
+    opts.onText?.(reply);
+    return {
+      reply,
+      meta: {
+        model: "resposta-local",
+        latencyMs: 0,
+        attempts: 0,
+        usage: { promptTokens: 0, outputTokens: 0, totalTokens: 0 },
+        truncated: false,
+        blocked: false,
+        searchLatencyMs: 0,
+        knowledgeLatencyMs: 0,
+        promptPrepLatencyMs: 0,
+        pipelineLatencyMs: Date.now() - pipelineStarted,
+        firstTokenLatencyMs: 0,
+        fastPath: true,
+      },
+    };
+  }
+
   // A memória já vem carregada pela rota (evita uma consulta extra ao banco por mensagem).
   const memoryContext = memory
     ? buildMemoryContext(memory).replace(/<\/?memoria_usuario>/gi, "")
@@ -73,10 +107,13 @@ export async function getReply(
   let searchStatus: SearchStatus = "not_needed";
   let sources: SourceRef[] | undefined;
   let finalUserText = userMessage;
+  let searchLatencyMs = 0;
 
   if (wantsSearch) {
     if (isSearchProviderConfigured()) {
+      const searchStarted = Date.now();
       const outcome = await webSearch(searchQuery);
+      searchLatencyMs = Date.now() - searchStarted;
       if (outcome && outcome.results.length) {
         searchStatus = "provided";
         finalUserText = buildSearchAugmentedMessage(userMessage, outcome.results);
@@ -93,9 +130,12 @@ export async function getReply(
   // Base de conhecimento oficial (editável): itens fixos + os que têm relação com o assunto atual
   // (mensagem de agora + a última fala da pessoa, para perguntas de continuação como "e como ganho?").
   const lastUserTurn = [...trimmedHistory].reverse().find((m) => m.role === "user")?.content ?? "";
+  const knowledgeStarted = Date.now();
   const knowledge = await getKnowledgeForConversation(`${userMessage.slice(0, 4000)}\n${lastUserTurn}`);
+  const knowledgeLatencyMs = Date.now() - knowledgeStarted;
   const systemInstruction = buildSystemPrompt({ memoryContext, searchStatus, knowledge });
   const turns = toTurns(trimmedHistory, finalUserText, attachmentParts);
+  const promptPrepLatencyMs = Date.now() - knowledgeStarted - knowledgeLatencyMs;
 
   logger.debug("Enviando para Gemini", {
     searchStatus,
@@ -105,7 +145,26 @@ export async function getReply(
     hasMemory: !!memoryContext,
   });
 
-  const result = await generate({ systemInstruction, turns });
+  const geminiStarted = Date.now();
+  let firstTokenLatencyMs: number | null = null;
+  const onText = opts.onText ? (chunk: string) => {
+    if (firstTokenLatencyMs === null) firstTokenLatencyMs = Date.now() - geminiStarted;
+    opts.onText!(chunk);
+  } : undefined;
+  let result: GenerateResult;
+  try {
+    result = await generate({ systemInstruction, turns, onText, signal: opts.signal });
+  } catch (error) {
+    logger.warn("Latência do pipeline de chat antes da falha", {
+      searchMs: searchLatencyMs,
+      knowledgeMs: knowledgeLatencyMs,
+      promptPrepMs: promptPrepLatencyMs,
+      geminiMs: Date.now() - geminiStarted,
+      pipelineMs: Date.now() - pipelineStarted,
+      failureStage: "gemini",
+    });
+    throw error;
+  }
   const meta = {
     model: result.model,
     latencyMs: result.latencyMs,
@@ -113,13 +172,29 @@ export async function getReply(
     usage: result.usage,
     truncated: result.truncated,
     blocked: result.blocked,
+    searchLatencyMs,
+    knowledgeLatencyMs,
+    promptPrepLatencyMs,
+    pipelineLatencyMs: Date.now() - pipelineStarted,
+    firstTokenLatencyMs,
   };
+
+  logger.info("Latência por etapa do chat", {
+    searchMs: searchLatencyMs,
+    knowledgeMs: knowledgeLatencyMs,
+    promptPrepMs: promptPrepLatencyMs,
+    geminiMs: result.latencyMs,
+    pipelineMs: meta.pipelineLatencyMs,
+    attempts: result.attempts,
+    model: result.model,
+  });
 
   if (result.blocked) {
     logger.warn("Gemini bloqueou o conteúdo", { model: result.model });
     return { reply: BLOCKED_REPLY, meta };
   }
 
+  if (result.truncated) opts.onText?.(TRUNCATED_NOTE);
   const reply = result.truncated ? result.text + TRUNCATED_NOTE : result.text;
   return { reply, sources, meta };
 }

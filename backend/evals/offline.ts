@@ -204,7 +204,8 @@ export async function runOffline(): Promise<Metric[]> {
 
   reset();
   queue.push(okBody("x".repeat(10)));
-  await getReply("oi", [], undefined);
+  // Use a real model path here: standalone greetings now intentionally use the local fast path.
+  await getReply("explique o ciclo da reciclagem", [], undefined);
   const sent = seen[0]?.body;
   const sysSep = !!sent?.systemInstruction && sent.contents.every((c: any) => !String(c.parts[0].text).includes("PERSONALIDADE:"));
   add({ category: 10, name: "maxOutputTokens enviado ao provedor igual ao configurado (2048)", value: String(sent?.generationConfig?.maxOutputTokens), pass: sent?.generationConfig?.maxOutputTokens === 2048 });
