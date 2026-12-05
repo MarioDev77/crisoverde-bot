@@ -244,10 +244,14 @@ async function main() {
     assert.ok(calls.generate[0].turns[0].text.includes("FATO-OFICIAL-XYZ"));
   });
 
-  server.close();
+  const closed = new Promise<void>((resolve, reject) =>
+    server.close((err) => (err ? reject(err) : resolve()))
+  );
+  server.closeAllConnections();
+  await closed;
   const failed = results.filter((r) => !r.pass);
   for (const r of results) console.log(`${r.pass ? "✅" : "❌"} ${r.name}${r.err ? `\n     → ${r.err}` : ""}`);
   console.log(`\n${results.length - failed.length}/${results.length} testes de educação passaram`);
-  process.exit(failed.length ? 1 : 0);
+  if (failed.length) process.exitCode = 1;
 }
 main().catch((e) => { console.error(e); process.exit(1); });

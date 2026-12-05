@@ -10,7 +10,10 @@ Inclua: o que acontece, passos para reproduzir e o impacto que você enxerga.
 
 Autenticação por cookie HttpOnly + JWT, papel `admin` validado no servidor, limite de requisições por IP,
 limite diário de mensagens (custo), histórico assinado (HMAC), memória isolada por usuário, chave do Gemini
-somente no backend e respostas de erro sem detalhes internos.
+somente no backend e respostas de erro sem detalhes internos. As rotas administrativas usam a sessão normal
+com papel `admin`; não há mais token administrativo fixo separado. O frontend envia uma CSP com nonce por
+resposta. A sessão do navegador usa cookie HttpOnly same-site pelo BFF do Next.js; o JWT não é enviado no
+corpo de login nem armazenado em `localStorage`. O BFF valida a origem nas mutações antes de encaminhar ao backend.
 
 ## Limites conhecidos (sem promessa de segurança absoluta)
 

@@ -39,6 +39,15 @@ export interface OverviewMetrics {
   blockedIpsActive: number;
   suspiciousEvents7d: number;
   totalCrisomoedas: number;
+  activeUsers7d: number;
+  promptTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  averageLatencyMs: number | null;
+  estimatedCostUsd: number | null;
+  topTopics: Array<{ topic: string; count: number }>;
+  positiveRatings: number;
+  negativeRatings: number;
 }
 
 export interface SeriesPoint {

@@ -4,8 +4,8 @@
  * Modelo de segurança:
  *  - Senhas nunca são guardadas em texto puro — usamos bcrypt (custo 12).
  *  - A sessão do usuário é um JWT assinado (HS256) guardado em cookie
- *    HttpOnly + Secure + SameSite=None (o front roda em outro domínio,
- *    então precisa de SameSite=None para o cookie ir junto nas requisições).
+ *    HttpOnly + Secure em produção + SameSite=Lax, encaminhado pelo BFF
+ *    same-origin do Next.js.
  *  - Como o cookie é HttpOnly, JS no navegador não consegue lê-lo nem roubá-lo
  *    via XSS — isso é intencional e é a principal defesa da sessão.
  *  - Um segundo cookie, NÃO HttpOnly (`cv_role`), guarda só o papel do usuário
@@ -82,9 +82,23 @@ export async function initAuthDB(): Promise<void> {
     CREATE TABLE IF NOT EXISTS chat_events (
       id         SERIAL PRIMARY KEY,
       user_id    UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      prompt_tokens INTEGER NOT NULL DEFAULT 0,
+      output_tokens INTEGER NOT NULL DEFAULT 0,
+      total_tokens INTEGER NOT NULL DEFAULT 0,
+      model TEXT,
+      latency_ms INTEGER,
+      topic TEXT
     )
   `);
+
+  // Migração aditiva e segura para instalações existentes.
+  await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS prompt_tokens INTEGER NOT NULL DEFAULT 0`);
+  await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS output_tokens INTEGER NOT NULL DEFAULT 0`);
+  await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS total_tokens INTEGER NOT NULL DEFAULT 0`);
+  await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS model TEXT`);
+  await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS latency_ms INTEGER`);
+  await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS topic TEXT`);
 
   await pool.query(`
     CREATE INDEX IF NOT EXISTS idx_chat_events_created_at ON chat_events (created_at)
@@ -216,9 +230,25 @@ export function verifyToken(token: string): JwtPayload | null {
 
 // ─── Registro de uso do chat (para métricas do painel admin) ─────────────────
 
-export async function logChatEvent(userId: string): Promise<void> {
+export interface ChatUsageEvent {
+  promptTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  model?: string;
+  latencyMs?: number;
+  /** Categoria agregada, sem guardar a pergunta nem conteúdo pessoal. */
+  topic?: string;
+}
+
+export async function logChatEvent(userId: string, usage: ChatUsageEvent = {}): Promise<void> {
   try {
-    await pool.query(`INSERT INTO chat_events (user_id) VALUES ($1)`, [userId]);
+    const safeInt = (value: number | undefined) => Number.isFinite(value) && value! > 0 ? Math.floor(value!) : 0;
+    await pool.query(
+      `INSERT INTO chat_events (user_id, prompt_tokens, output_tokens, total_tokens, model, latency_ms, topic)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [userId, safeInt(usage.promptTokens), safeInt(usage.outputTokens), safeInt(usage.totalTokens),
+        usage.model?.slice(0, 100) ?? null, safeInt(usage.latencyMs) || null, usage.topic?.slice(0, 40) ?? null]
+    );
   } catch (err) {
     logger.error("Falha ao registrar chat_event", { err: String(err) });
   }

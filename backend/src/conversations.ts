@@ -24,12 +24,47 @@ export async function initConversationsDB(): Promise<void> {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+  await authPool.query(`
+    CREATE TABLE IF NOT EXISTS conversation_feedback (
+      message_id BIGINT NOT NULL REFERENCES conversation_messages(id) ON DELETE CASCADE,
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      rating SMALLINT NOT NULL CHECK (rating IN (-1, 1)),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (message_id, user_id)
+    )
+  `);
   await authPool.query(`CREATE INDEX IF NOT EXISTS idx_conversations_user_updated ON conversations(user_id, updated_at DESC)`);
   await authPool.query(`CREATE INDEX IF NOT EXISTS idx_conversation_messages_conv ON conversation_messages(conversation_id, id)`);
 }
 
 export const conversationsRouter = Router();
 conversationsRouter.use(requireAuth);
+
+conversationsRouter.post("/conversations/:id/feedback", async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { sig, rating } = req.body ?? {};
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id) || typeof sig !== "string" || !/^[A-Za-z0-9_-]{20,100}$/.test(sig) || ![-1, 1].includes(rating)) {
+    return res.status(400).json({ error: "Avaliação inválida." });
+  }
+  try {
+    const result = await authPool.query(
+      `INSERT INTO conversation_feedback (message_id, user_id, rating)
+       SELECT m.id, $2, $4
+       FROM conversation_messages m
+       JOIN conversations c ON c.id = m.conversation_id
+       WHERE c.id = $1 AND c.user_id = $2 AND m.user_id = $2 AND m.role = 'assistant' AND m.sig = $3
+       ON CONFLICT (message_id, user_id) DO UPDATE SET rating = EXCLUDED.rating, updated_at = NOW()
+       RETURNING rating`,
+      [id, req.user!.id, sig, rating]
+    );
+    if (!result.rowCount) return res.status(404).json({ error: "Resposta não encontrada." });
+    return res.json({ ok: true, rating });
+  } catch (error) {
+    logger.error("Falha ao salvar avaliação da resposta", { error: String(error) });
+    return res.status(500).json({ error: "Não foi possível salvar sua avaliação." });
+  }
+});
 
 conversationsRouter.get("/conversations", async (req: Request, res: Response) => {
   try {

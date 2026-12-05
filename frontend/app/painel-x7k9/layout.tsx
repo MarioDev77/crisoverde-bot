@@ -2,6 +2,7 @@
 
 import { AuthGuard } from "@/components/AuthGuard";
 import { useAuth } from "@/lib/auth-context";
+import Link from "next/link";
 import { ShieldCheck, LogOut } from "lucide-react";
 
 function AdminHeader() {
@@ -17,13 +18,13 @@ function AdminHeader() {
           <p className="mt-1 text-xs text-ink/50">{user?.name} · {user?.email}</p>
         </div>
       </div>
-      <button
-        onClick={() => logout()}
-        className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm text-ink/60 hover:bg-paper hover:text-rust"
-      >
-        <LogOut size={15} />
-        Sair
-      </button>
+      <nav className="flex items-center gap-2 sm:gap-4" aria-label="Administração">
+        <Link href="/painel-x7k9" className="rounded-full px-3 py-1.5 text-sm text-ink/65 hover:bg-paper">Métricas</Link>
+        <Link href="/painel-x7k9/conhecimento" className="rounded-full px-3 py-1.5 text-sm text-ink/65 hover:bg-paper">Conhecimento</Link>
+        <button onClick={() => logout()} className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm text-ink/60 hover:bg-paper hover:text-rust">
+          <LogOut size={15} /><span className="hidden sm:inline">Sair</span>
+        </button>
+      </nav>
     </header>
   );
 }

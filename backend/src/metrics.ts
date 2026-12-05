@@ -27,6 +27,15 @@ export interface OverviewMetrics {
   blockedIpsActive: number;
   suspiciousEvents7d: number;
   totalCrisomoedas: number;
+  activeUsers7d: number;
+  promptTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  averageLatencyMs: number | null;
+  estimatedCostUsd: number | null;
+  topTopics: Array<{ topic: string; count: number }>;
+  positiveRatings: number;
+  negativeRatings: number;
 }
 
 /** Série diária de novos usuários nos últimos N dias (para gráfico semanal/mensal). */
@@ -83,6 +92,9 @@ export async function getOverview(): Promise<OverviewMetrics> {
     blockedIpsRes,
     suspiciousRes,
     crisomoedasRes,
+    usageRes,
+    topicsRes,
+    feedbackRes,
   ] = await Promise.all([
     pool.query(`SELECT COUNT(*)::int AS c FROM users`),
     pool.query(`SELECT COUNT(*)::int AS c FROM users WHERE created_at >= NOW() - INTERVAL '7 days'`),
@@ -93,7 +105,26 @@ export async function getOverview(): Promise<OverviewMetrics> {
     pool.query(`SELECT COUNT(*)::int AS c FROM security_ips WHERE blocked_until IS NOT NULL AND blocked_until > NOW()`),
     pool.query(`SELECT COUNT(*)::int AS c FROM security_logs WHERE created_at >= NOW() - INTERVAL '7 days' AND event = 'SUSPICIOUS_MESSAGE'`),
     pool.query(`SELECT COALESCE(SUM((data->>'pontuacao_crisomoeda')::numeric), 0)::float AS c FROM memories`),
+    pool.query(`SELECT
+      COUNT(DISTINCT user_id) FILTER (WHERE created_at >= NOW() - INTERVAL '7 days')::int AS active_users_7d,
+      COALESCE(SUM(prompt_tokens), 0)::bigint AS prompt_tokens,
+      COALESCE(SUM(output_tokens), 0)::bigint AS output_tokens,
+      COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
+      ROUND(AVG(latency_ms) FILTER (WHERE latency_ms IS NOT NULL))::int AS average_latency_ms
+      FROM chat_events`),
+    pool.query(`SELECT topic, COUNT(*)::int AS count FROM chat_events
+      WHERE topic IS NOT NULL GROUP BY topic ORDER BY count DESC, topic ASC LIMIT 8`),
+    pool.query(`SELECT COUNT(*) FILTER (WHERE rating = 1)::int AS positive,
+      COUNT(*) FILTER (WHERE rating = -1)::int AS negative FROM conversation_feedback`),
   ]);
+
+  const promptPrice = Number(process.env.TOKEN_PRICE_INPUT_PER_MTOK);
+  const outputPrice = Number(process.env.TOKEN_PRICE_OUTPUT_PER_MTOK);
+  const pricesConfigured = Number.isFinite(promptPrice) && promptPrice >= 0 && Number.isFinite(outputPrice) && outputPrice >= 0
+    && process.env.TOKEN_PRICE_INPUT_PER_MTOK?.trim() !== "" && process.env.TOKEN_PRICE_OUTPUT_PER_MTOK?.trim() !== "";
+  const usage = usageRes.rows[0];
+  const promptTokens = Number(usage.prompt_tokens ?? 0);
+  const outputTokens = Number(usage.output_tokens ?? 0);
 
   return {
     totalUsers: totalUsersRes.rows[0].c,
@@ -105,6 +136,15 @@ export async function getOverview(): Promise<OverviewMetrics> {
     blockedIpsActive: blockedIpsRes.rows[0].c,
     suspiciousEvents7d: suspiciousRes.rows[0].c,
     totalCrisomoedas: crisomoedasRes.rows[0].c,
+    activeUsers7d: Number(usage.active_users_7d ?? 0),
+    promptTokens,
+    outputTokens,
+    totalTokens: Number(usage.total_tokens ?? 0),
+    averageLatencyMs: usage.average_latency_ms === null ? null : Number(usage.average_latency_ms),
+    estimatedCostUsd: pricesConfigured ? (promptTokens * promptPrice + outputTokens * outputPrice) / 1_000_000 : null,
+    topTopics: topicsRes.rows.map((row) => ({ topic: row.topic, count: Number(row.count) })),
+    positiveRatings: Number(feedbackRes.rows[0].positive ?? 0),
+    negativeRatings: Number(feedbackRes.rows[0].negative ?? 0),
   };
 }
 

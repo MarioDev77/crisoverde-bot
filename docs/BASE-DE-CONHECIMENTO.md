@@ -39,19 +39,19 @@ surgir, deixe `always: false` com boas `keywords`.
 Campos: `title` (3–120), `content` (até 4000), `category` (slug livre), `slug` (opcional, gerado do título), `keywords` (até 30),
 `always` (booleano), `priority` (0–1000), `status` (`ativo`/`rascunho`/`arquivado`), `sourceNote` (até 300; de onde veio a informação).
 
-Exemplo (use o `token` devolvido por `POST /api/auth/login` de uma conta admin):
+As telas administrativas usam a sessão HttpOnly do navegador. Para automações servidor-servidor, autentique-se e mantenha o cookie `cv_token` em um cookie jar; o JWT não é retornado no JSON do login.
 
 ```bash
-curl -X PATCH "$API/api/admin/knowledge/$ID" \
-  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+curl -b session.cookies -X PATCH "$API/api/admin/knowledge/$ID" \
+  -H "Content-Type: application/json" \
   -d '{"content":"Texto oficial da Operação Reciclagem...","status":"ativo","keywords":["operação reciclagem"]}'
 ```
 
-A tela de administração para isso entra na **Etapa 7** (painel); por enquanto o gerenciamento é por essas rotas.
+O painel de administração oferece uma tela de gestão em `/painel-x7k9/conhecimento`, com criação, edição, status, remoção (mantém revisão) e prévia do contexto que entrará no prompt.
 
 ## Limites conhecidos
 
-- Não há tela ainda (Etapa 7) e a edição não tem aprovação em duas etapas: quem é admin altera o que a IA afirma como oficial.
+- Não há aprovação em duas etapas: quem é admin altera o que a IA afirma como oficial. Confirme a fonte antes de ativar conteúdo.
 - O conteúdo editado por admins não passa pelo detector de prompt injection; a proteção é o acesso restrito, a regra de que a base é
   informação (não ordem) e o rebaixamento de títulos `##`.
 - A lista de integrantes (nomes de estudantes) continua nos itens iniciais, como antes; dá para desativá-la com `PATCH ... {"status":"arquivado"}`.

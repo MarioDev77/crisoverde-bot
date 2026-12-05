@@ -103,6 +103,16 @@ app.use(helmet({
 
 // ─── CORS ─────────────────────────────────────────────────────────────────────
 
+// Requisições mutáveis iniciadas por navegador precisam vir de uma origem
+// autorizada. Chamadas sem Origin continuam válidas para integrações servidor-servidor.
+app.use((req, res, next) => {
+  const origin = req.get("Origin");
+  if (["POST", "PATCH", "PUT", "DELETE"].includes(req.method) && origin && !isOriginAllowed(origin)) {
+    return res.status(403).json({ error: "Origem não permitida.", code: "ORIGIN_NOT_ALLOWED" });
+  }
+  next();
+});
+
 app.use(cors({
   origin: (origin, callback) => {
     if (!origin || isOriginAllowed(origin)) {
@@ -114,7 +124,7 @@ app.use(cors({
   credentials: true, // necessário para o navegador enviar/receber o cookie de sessão
   methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
   maxAge: 86400, // o navegador guarda a resposta do preflight (OPTIONS) e não pergunta de novo a cada mensagem
-  allowedHeaders: ["Content-Type", "Authorization", "x-admin-token"],
+  allowedHeaders: ["Content-Type", "Authorization"],
 }));
 
 app.use(cookieParser());

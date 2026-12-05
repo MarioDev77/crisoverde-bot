@@ -17,12 +17,12 @@ API em Express + TypeScript. Principais rotas:
 - `POST /api/auth/register`, `/api/auth/login`, `/api/auth/logout`, `GET /api/auth/me`
 - `POST /api/chat` — **exige login** (cookie de sessão)
 - `GET /api/admin/metrics/overview`, `/api/admin/metrics/series`, `/api/admin/users`, `/api/admin/security/ips` — exigem login **e** `role = "admin"`
-- `/api/memory/*`, `/api/security/*` — rotas administrativas legadas, protegidas pelo token fixo `x-admin-token`
+- `/api/memory/*`, `/api/security/*` — rotas administrativas, exigem sessão válida e papel `admin`
 
 ```bash
 cd backend
 npm install
-cp .env.example .env   # preencha GEMINI_API_KEY, DATABASE_URL, JWT_SECRET, ADMIN_TOKEN
+cp .env.example .env   # preencha GEMINI_API_KEY, DATABASE_URL e JWT_SECRET
 npm run dev
 ```
 
@@ -56,9 +56,9 @@ segurança quando não precisar mais dela.
 
 1. Backend na porta 3001 (`cd backend && npm run dev`).
 2. Frontend na porta 3000 (`cd frontend && npm run dev`), com
-   `NEXT_PUBLIC_API_URL=http://localhost:3001` no `.env.local`.
-3. No backend, `ALLOWED_ORIGINS` precisa incluir `http://localhost:3000`
-   (já vem assim por padrão no `.env.example`).
+   `BACKEND_API_URL=http://localhost:3001` no `.env.local`.
+3. O frontend encaminha chamadas pelo BFF same-origin do Next.js; não precisa
+   liberar a origem do browser no CORS para esse fluxo.
 
 ## Memória da CRISO.AI e privacidade
 
@@ -81,7 +81,7 @@ A CRISO.AI guarda, por usuário (tabela `memories`, coluna JSONB — sem tabelas
 - `POST /api/me/memory` — corrige/adiciona/remove: `{ "set": {"nome": "Ana"}, "add": {"metas": ["Plantar horta"]}, "remove": {"interesses": ["Xadrez"], "campos": ["idade"]} }`
 - `DELETE /api/me/memory` — apaga tudo.
 
-No chat, o botão **Memória** (topo) faz o mesmo por uma tela. As rotas administrativas antigas (`x-admin-token`) continuam funcionando.
+No chat, o botão **Memória** (topo) faz o mesmo por uma tela. As rotas administrativas de manutenção também exigem a sessão de um usuário com papel `admin`; o antigo cabeçalho `x-admin-token` foi removido.
 
 ## Pesquisa na internet
 

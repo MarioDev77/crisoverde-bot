@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, ArrowDown, Check, Copy, ExternalLink, RotateCw, Square } from "lucide-react";
+import { AlertCircle, ArrowDown, Check, Copy, ExternalLink, RotateCw, Square, ThumbsDown, ThumbsUp } from "lucide-react";
 import { MessageText } from "@/components/MessageText";
 import type { UiMessage } from "@/lib/types";
 import type { ChatError } from "@/hooks/useChat";
@@ -24,11 +24,13 @@ interface Props {
   typingId: string | null;
   /** Encerra o efeito (terminou sozinho ou a pessoa pediu "Mostrar tudo"). */
   onFinishTyping: () => void;
+  onRate: (sig: string, rating: 1 | -1) => Promise<void>;
+  onTransform: (action: "simplify" | "summarize") => void;
 }
 
 const NEAR_BOTTOM_PX = 96;
 
-export function MessageList({ messages, conversationId, busy, searching, error, retryIn, locked, onRetry, onStop, typingId, onFinishTyping }: Props) {
+export function MessageList({ messages, conversationId, busy, searching, error, retryIn, locked, onRetry, onStop, typingId, onFinishTyping, onRate, onTransform }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   /** Verdadeiro enquanto a pessoa está perto do fim. Se ela rolou para cima para reler, a tela não a puxa para baixo. */
   const stickRef = useRef(true);
@@ -80,6 +82,9 @@ export function MessageList({ messages, conversationId, busy, searching, error, 
               showActions={m.id === lastAssistantId}
               onTick={followTyping}
               onFinishTyping={onFinishTyping}
+              canRate={m.id === lastAssistantId && !!conversationId && !conversationId.startsWith("local_")}
+              onRate={onRate}
+              onTransform={onTransform}
             />
           ))}
 
@@ -146,15 +151,24 @@ function Message({
   message: m,
   typing,
   showActions,
+  canRate,
+  onRate,
+  onTransform,
   onTick,
   onFinishTyping,
 }: {
   message: UiMessage;
   typing: boolean;
   showActions: boolean;
+  canRate: boolean;
+  onRate: Props["onRate"];
+  onTransform: Props["onTransform"];
   onTick: () => void;
   onFinishTyping: () => void;
 }) {
+  const [rating, setRating] = useState<1 | -1 | null>(null);
+  const [ratingBusy, setRatingBusy] = useState(false);
+  const [ratingError, setRatingError] = useState(false);
   if (m.role === "user") {
     return (
       <div className="flex justify-end">
@@ -213,6 +227,16 @@ function Message({
             }`}
           >
             <CopyButton text={m.content} />
+            <button onClick={() => onTransform("simplify")} className="rounded-lg px-2 py-1.5 text-xs text-criso-muted hover:bg-criso-raised hover:text-criso-text">Simplificar</button>
+            <button onClick={() => onTransform("summarize")} className="rounded-lg px-2 py-1.5 text-xs text-criso-muted hover:bg-criso-raised hover:text-criso-text">Resumir</button>
+            {canRate && m.sig && (
+              <>
+                <button disabled={ratingBusy} onClick={async () => { setRatingBusy(true); setRatingError(false); try { await onRate(m.sig!, 1); setRating(1); } catch { setRatingError(true); } finally { setRatingBusy(false); } }} aria-label="Avaliar resposta como útil" aria-pressed={rating === 1} className={`rounded-lg p-1.5 ${rating === 1 ? "text-criso-accent" : "text-criso-muted hover:bg-criso-raised"}`}><ThumbsUp size={14} /></button>
+                <button disabled={ratingBusy} onClick={async () => { setRatingBusy(true); setRatingError(false); try { await onRate(m.sig!, -1); setRating(-1); } catch { setRatingError(true); } finally { setRatingBusy(false); } }} aria-label="Avaliar resposta como não útil" aria-pressed={rating === -1} className={`rounded-lg p-1.5 ${rating === -1 ? "text-criso-danger" : "text-criso-muted hover:bg-criso-raised"}`}><ThumbsDown size={14} /></button>
+                {ratingError && <span role="status" className="px-1 text-[11px] text-criso-danger">Não foi possível salvar</span>}
+                {rating !== null && !ratingError && <span role="status" className="px-1 text-[11px] text-criso-muted">Obrigado pela avaliação</span>}
+              </>
+            )}
           </div>
         )}
       </div>

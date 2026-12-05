@@ -14,16 +14,44 @@ export function middleware(req: NextRequest) {
   const role = req.cookies.get("cv_role")?.value;
   const { pathname } = req.nextUrl;
 
+  // Nonce por resposta: restringe scripts inline às tags emitidas pelo Next.
+  // O valor também é encaminhado ao layout para o pequeno script de tema.
+  const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+  const csp = [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+
+  const requestHeaders = new Headers(req.headers);
+  requestHeaders.set("x-nonce", nonce);
+  requestHeaders.set("Content-Security-Policy", csp);
+
   const isHiddenAdminPath = pathname.startsWith("/painel-x7k9");
 
   if (isHiddenAdminPath && role !== "admin") {
     // 404 em vez de redirect pro login — não confirma que a rota existe.
-    return NextResponse.rewrite(new URL("/404", req.url));
+    const notFound = NextResponse.rewrite(new URL("/404", req.url), {
+      request: { headers: requestHeaders },
+    });
+    notFound.headers.set("Content-Security-Policy", csp);
+    notFound.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    return notFound;
   }
 
-  return NextResponse.next();
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set("Content-Security-Policy", csp);
+  if (isHiddenAdminPath) response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+  return response;
 }
 
 export const config = {
-  matcher: ["/painel-x7k9/:path*"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
 };

@@ -5,6 +5,7 @@ import { MemoryPanel } from "@/components/MemoryPanel";
 import { LearnHub } from "@/components/learn/LearnHub";
 import { QuizDialog } from "@/components/learn/QuizDialog";
 import { useAuth } from "@/lib/auth-context";
+import { api } from "@/lib/api";
 import { useChat, type ChatAttachment, type ChatMode } from "@/hooks/useChat";
 import { useConversations } from "@/hooks/useConversations";
 import { useFavorites } from "@/hooks/useFavorites";
@@ -280,6 +281,13 @@ export function ChatApp() {
               onStop={chat.stop}
               typingId={chat.typingId}
               onFinishTyping={chat.finishTyping}
+              onRate={async (sig, rating) => {
+                if (!activeId) throw new Error("Conversa indisponível");
+                await api.post(`/conversations/${activeId}/feedback`, { sig, rating });
+              }}
+              onTransform={(action) => chat.send(action === "simplify"
+                ? "Simplifique sua resposta anterior com linguagem mais simples e preserve os pontos principais."
+                : "Resuma sua resposta anterior em poucos tópicos, preservando as informações essenciais.", [], "teacher")}
             />
           )}
 

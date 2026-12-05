@@ -8,12 +8,12 @@ backend em `crisoverde-bot`.
 
 ```bash
 npm install
-cp .env.local.example .env.local   # ajuste NEXT_PUBLIC_API_URL se precisar
+cp .env.local.example .env.local   # configure BACKEND_API_URL (server-only)
 npm run dev
 ```
 
 Abra http://localhost:3000. O backend precisa estar rodando (veja o README
-do backend) com `ALLOWED_ORIGINS` incluindo `http://localhost:3000`.
+do backend); o BFF faz a chamada servidor-servidor.
 
 ## Páginas
 
@@ -28,6 +28,7 @@ do backend) com `ALLOWED_ORIGINS` incluindo `http://localhost:3000`.
 ## Como o painel admin fica "escondido"
 
 - A rota `/painel-x7k9` não aparece em nenhum link, menu ou sitemap.
+- A resposta dessa rota envia `X-Robots-Tag: noindex, nofollow, noarchive`.
 - Um usuário comum que descobrir a URL e tentar acessar recebe uma página
   **404 genérica** (não um redirecionamento para login, que confirmaria
   que a rota existe).
@@ -36,6 +37,8 @@ do backend) com `ALLOWED_ORIGINS` incluindo `http://localhost:3000`.
   usuário tenha `role = "admin"` no banco — isso é verificado no backend
   a cada requisição, então mesmo alguém que acerte a URL não vê dado
   nenhum sem estar logado como admin de verdade.
+- O nome não listado da rota é apenas redução de exposição; a autorização efetiva
+  é feita no backend em cada chamada administrativa.
 
 ## Como promover um usuário a administrador
 
@@ -54,9 +57,8 @@ o cookie de sessão ser reemitido já com `role: admin`.
 ## Deploy (Vercel)
 
 1. Suba este projeto num repositório e importe na Vercel.
-2. Configure a env var `NEXT_PUBLIC_API_URL` apontando para o backend no
-   Railway (ex: `https://crisoverde-bot-production.up.railway.app`).
-3. No backend, adicione a URL da Vercel em `ALLOWED_ORIGINS`.
-4. Como front e back ficam em domínios diferentes, o cookie de sessão usa
-   `SameSite=None; Secure` em produção — garanta que o backend está
-   servido em HTTPS (Railway já faz isso por padrão).
+2. Configure `BACKEND_API_URL` como variável server-only apontando para o backend Railway.
+3. O browser chama `/api/backend/*` no mesmo domínio do frontend; o Next encaminha as chamadas
+   e o cookie HttpOnly. Não exponha a URL de infraestrutura em `NEXT_PUBLIC_*`.
+4. Mantenha `ALLOWED_ORIGINS` restrito a origens necessárias para clientes browser diretos ou
+   administração operacional. O fluxo do BFF não encaminha o `Origin` do navegador ao backend.

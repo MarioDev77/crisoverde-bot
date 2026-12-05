@@ -1,5 +1,4 @@
 import { Router, Request, Response } from "express";
-import { timingSafeEqual } from "crypto";
 import { getReply } from "./ai/chat";
 import { conversationsRouter, persistTurn } from "./conversations";
 import { AIProviderError, generate, getGeminiConfig } from "./ai/gemini";
@@ -49,6 +48,20 @@ import {
 
 const router = Router();
 
+/** Registra uma categoria grossa para métricas; nunca guarda a pergunta original. */
+function classifyChatTopic(text: string): string {
+  const value = text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const categories: Array<[string, RegExp]> = [
+    ["crisomoeda", /criso\s?moeda|moeda social/],
+    ["crisoapp", /criso\s?app|aplicativo crisoverde/],
+    ["reciclagem", /reciclag|coleta seletiva|lixo/],
+    ["ods", /\bods\b|objetivos de desenvolvimento sustentavel/],
+    ["educacao_ambiental", /educacao ambiental|quiz|atividade escolar|desafio ambiental/],
+    ["sustentabilidade", /sustent|meio ambiente|mudanca climatica|poluicao/],
+  ];
+  return categories.find(([, pattern]) => pattern.test(value))?.[0] ?? "outros";
+}
+
 // ─── Cookies de sessão ─────────────────────────────────────────────────────────
 
 const isProd = process.env.NODE_ENV === "production";
@@ -57,7 +70,8 @@ function setSessionCookies(res: Response, token: string, role: string): void {
   const commonOpts = {
     maxAge: 7 * 24 * 60 * 60 * 1000, // 7 dias — mesmo prazo do JWT
     secure: isProd,
-    sameSite: (isProd ? "none" : "lax") as "none" | "lax",
+    // O navegador fala com o BFF same-origin; cookies cross-site não são necessários.
+    sameSite: "lax" as const,
     path: "/",
   };
 
@@ -116,39 +130,9 @@ const transcribeRateLimit = advancedRateLimit({
   code: "TRANSCRIBE_RATE_LIMITED",
 });
 
-// ─── Middleware de autenticação admin (token fixo, mantido por compatibilidade) ─
-
-/** Compara dois tokens em tempo constante, evitando timing attacks. */
-function tokensMatch(a: string, b: string): boolean {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  // Precisa ter o mesmo tamanho para o timingSafeEqual não lançar erro.
-  // Como os tamanhos diferentes já revelam pouca informação (e ainda assim
-  // fazemos a comparação com um buffer do mesmo tamanho de bufA), o retorno
-  // continua false de forma segura.
-  if (bufA.length !== bufB.length) {
-    timingSafeEqual(bufA, bufA); // mantém tempo de execução consistente
-    return false;
-  }
-  return timingSafeEqual(bufA, bufB);
-}
-
-function requireAdmin(req: Request, res: Response, next: Function) {
-  const token = req.headers["x-admin-token"];
-  const validToken = process.env.ADMIN_TOKEN;
-
-  if (!validToken) {
-    return res.status(500).json({ error: "ADMIN_TOKEN não configurado no servidor." });
-  }
-  if (!token || typeof token !== "string" || !tokensMatch(token, validToken)) {
-    return res.status(401).json({
-      error: "Não autorizado.",
-      code: "UNAUTHORIZED",
-      timestamp: new Date().toISOString(),
-    });
-  }
-  next();
-}
+// Rotas administrativas legadas usam a mesma sessão e o mesmo papel do painel.
+// O segredo fixo x-admin-token foi removido para evitar um segundo caminho de acesso.
+const requireAdmin = [requireAuth, requireAdminRole];
 
 // ─── Normalização de input ────────────────────────────────────────────────────
 // NÃO escapamos HTML aqui. O texto vai para a IA, que precisa ver exatamente o que a pessoa
@@ -188,12 +172,8 @@ router.post("/auth/register", authRateLimit, async (req: Request, res: Response)
 
     logger.info("Novo usuário cadastrado", { userId: user.id, ip: req.clientIp });
 
-    // token vai também no corpo da resposta — o front guarda em localStorage
-    // e manda via header Authorization como fallback para quando o cookie
-    // cross-site é bloqueado (Safari/iOS, WebViews de apps).
     return res.status(201).json({
       user: { id: user.id, name: user.name, email: user.email, role: user.role },
-      token,
     });
   } catch (err) {
     logger.error("Erro ao cadastrar usuário", { err: String(err) });
@@ -232,12 +212,8 @@ router.post("/auth/login", authRateLimit, async (req: Request, res: Response) =>
 
     logger.info("Login realizado", { userId: user.id, ip: req.clientIp });
 
-    // token vai também no corpo da resposta — o front guarda em localStorage
-    // e manda via header Authorization como fallback para quando o cookie
-    // cross-site é bloqueado (Safari/iOS, WebViews de apps).
     return res.status(200).json({
       user: { id: user.id, name: user.name, email: user.email, role: user.role },
-      token,
     });
   } catch (err) {
     logger.error("Erro ao fazer login", { err: String(err) });
@@ -357,7 +333,7 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
     // Só turnos "assistant" assinados por este servidor para ESTE usuário entram no contexto.
     const trustedHistory = filterTrustedHistory(history, sid) as ChatMessage[];
     const tAi = Date.now();
-    const { reply, sources } = await getReply(promptMessage, trustedHistory, updatedMemory, attachmentParts, {
+    const { reply, sources, meta } = await getReply(promptMessage, trustedHistory, updatedMemory, attachmentParts, {
       // A busca usa só o que a pessoa escreveu (nunca a instrução do modo nem o texto de anexos).
       searchQuery: cleanMessage,
       forceSearch: modeForcesSearch(safeMode),
@@ -366,7 +342,7 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
 
     // A mensagem só entra na cota diária depois que a IA respondeu: falhas do provedor
     // (429/503) e cliques em "Tentar de novo" não gastam as mensagens do dia da pessoa.
-    void logChatEvent(sid); // não bloqueia a resposta (já trata o próprio erro)
+    void logChatEvent(sid, { ...meta?.usage, model: meta?.model, latencyMs: meta?.latencyMs, topic: classifyChatTopic(cleanMessage) });
 
     let savedConversationId: string | undefined;
     try {
@@ -490,7 +466,7 @@ router.use(createKnowledgeRouter(requireAuth, requireAdminRole));
 // ─── Recursos educacionais (quiz inteligente) ─────────────────────────────────
 router.use(createEducationRouter([requireAuth, quizUserRateLimit]));
 
-// ─── Rotas de memória administrativas (protegidas por token) ─────────────────
+// ─── Rotas administrativas de memória ────────────────────────────────────────
 
 router.delete("/memory/:sessionId", requireAdmin, async (req: Request, res: Response) => {
   const { sessionId } = req.params;
@@ -592,9 +568,7 @@ router.delete("/security/cleanup", requireAdmin, async (req: Request, res: Respo
 });
 
 // ─── Rotas do painel administrativo (login + papel admin) ────────────────────
-// Diferente das rotas /security e /memory acima (que usam o token fixo
-// x-admin-token, mantidas por compatibilidade), estas usam a sessão de
-// login normal — só usuários com role "admin" passam.
+// Todas as rotas administrativas usam a sessão de login e exigem role "admin".
 
 router.get(
   "/admin/metrics/overview",
@@ -660,6 +634,26 @@ router.get(
     }
   }
 );
+
+/** Amostras curtas de respostas sinalizadas, sem e-mail, pergunta do usuário ou identificador de conta. */
+router.get("/admin/feedback/negative", requireAuth, requireAdminRole, async (req: Request, res: Response) => {
+  const requested = Number.parseInt(String(req.query.limit ?? "20"), 10);
+  const limit = Number.isFinite(requested) ? Math.min(Math.max(requested, 1), 50) : 20;
+  try {
+    const result = await metricsPool.query(
+      `SELECT m.id::text AS id, LEFT(m.content, 500) AS excerpt, f.updated_at AS "updatedAt"
+       FROM conversation_feedback f
+       JOIN conversation_messages m ON m.id = f.message_id
+       WHERE f.rating = -1 AND m.role = 'assistant'
+       ORDER BY f.updated_at DESC LIMIT $1`,
+      [limit]
+    );
+    return res.json({ items: result.rows });
+  } catch (err) {
+    logger.error("Erro ao buscar respostas sinalizadas", { err: String(err) });
+    return res.status(500).json({ error: "Não foi possível carregar as respostas sinalizadas." });
+  }
+});
 
 /**
  * GET /admin/security/ips?limit=50

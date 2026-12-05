@@ -13,7 +13,7 @@
 import { RequestHandler, Router, Request, Response } from "express";
 import { respondAIProviderError } from "../aiErrors";
 import { generate as realGenerate } from "../ai/gemini";
-import { logChatEvent as realLogChatEvent } from "../auth";
+import { ChatUsageEvent, logChatEvent as realLogChatEvent } from "../auth";
 import { getKnowledgeForConversation as realGetKnowledge } from "../knowledge/store";
 import { logger } from "../logger";
 import { analyzeMessage } from "../security";
@@ -30,7 +30,7 @@ export interface EducationDeps {
   generate: typeof realGenerate;
   getKnowledge: (contextText: string) => Promise<string>;
   checkQuota: typeof realCheckQuota;
-  logEvent: (userId: string) => Promise<void> | void;
+  logEvent: (userId: string, usage?: ChatUsageEvent) => Promise<void> | void;
   rng?: () => number;
 }
 
@@ -101,7 +101,12 @@ export function createEducationRouter(guards: RequestHandler[], deps: Partial<Ed
         );
       }
 
-      void d.logEvent(userId); // só depois de entregar um quiz válido: falhas não gastam a cota
+      void d.logEvent(userId, {
+        ...result.usage,
+        model: result.model,
+        latencyMs: result.latencyMs,
+        topic: "quiz",
+      }); // só depois de entregar um quiz válido: falhas não gastam a cota
       return res.status(200).json({ quiz: quiz.quiz, timestamp: new Date().toISOString() });
     } catch (error) {
       if (respondAIProviderError(res, error, "Erro ao gerar quiz")) return;

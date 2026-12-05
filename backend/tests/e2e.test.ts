@@ -39,7 +39,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function api(method: string, path: string, body?: unknown, token?: string) {
   const r = await fetch(`${BASE}${path}`, {
     method,
-    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { "Content-Type": "application/json", ...(token ? { Cookie: `cv_token=${token}` } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   let json: any = null;
@@ -57,7 +57,6 @@ async function main() {
       PORT: String(PORT),
       NODE_ENV: "production",
       JWT_SECRET: "j".repeat(48),
-      ADMIN_TOKEN: "a".repeat(32),
       GEMINI_API_KEY: "test-key",
       GEMINI_API_BASE_URL: `http://127.0.0.1:${gPort}/v1beta`,
       CHAT_DAILY_LIMIT_PER_USER: "4",
@@ -86,11 +85,13 @@ async function main() {
       assert.strictEqual(r.json.search, "off");
     });
 
-    await t("cadastro devolve token; /chat sem login → 401", async () => {
+    await t("cadastro define cookie HttpOnly; /chat sem login → 401", async () => {
       const r = await api("POST", "/auth/register", { name: "Maria Teste", email, password: "Senha-Forte-123" });
       assert.strictEqual(r.status, 201, JSON.stringify(r.json));
-      token = r.json.token;
+      token = r.headers.get("set-cookie")?.match(/cv_token=([^;,]+)/)?.[1] ?? "";
       assert.ok(token);
+      assert.ok(!("token" in r.json), "JWT não deve aparecer no corpo da resposta");
+      assert.match(r.headers.get("set-cookie") ?? "", /HttpOnly/i);
       assert.strictEqual((await api("POST", "/chat", { message: "oi" })).status, 401);
     });
 

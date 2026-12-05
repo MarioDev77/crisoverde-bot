@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { Loader2, RefreshCw, Users, MessageSquare, Coins, ShieldAlert } from "lucide-react";
+import { Loader2, RefreshCw, Activity } from "lucide-react";
 import { StatCard } from "@/components/StatCard";
 import { MetricsChart } from "@/components/MetricsChart";
 import { UsersTable } from "@/components/UsersTable";
@@ -12,6 +12,7 @@ import type {
   MetricsSeriesResponse,
   AdminUserRow,
   SecurityIpRow,
+  HealthInfo,
 } from "@/lib/types";
 
 type Range = "weekly" | "monthly";
@@ -22,6 +23,8 @@ export default function AdminDashboardPage() {
   const [series, setSeries] = useState<MetricsSeriesResponse | null>(null);
   const [users, setUsers] = useState<AdminUserRow[]>([]);
   const [ips, setIps] = useState<SecurityIpRow[]>([]);
+  const [health, setHealth] = useState<HealthInfo | null>(null);
+  const [flagged, setFlagged] = useState<Array<{ id: string; excerpt: string; updatedAt: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,16 +33,20 @@ export default function AdminDashboardPage() {
     isRefresh ? setRefreshing(true) : setLoading(true);
     setError(null);
     try {
-      const [overviewData, seriesData, usersData, ipsData] = await Promise.all([
+      const [overviewData, seriesData, usersData, ipsData, healthData, flaggedData] = await Promise.all([
         api.get<OverviewMetrics>("/admin/metrics/overview"),
         api.get<MetricsSeriesResponse>(`/admin/metrics/series?range=${currentRange}`),
         api.get<{ users: AdminUserRow[] }>("/admin/users?limit=50"),
         api.get<{ ips: SecurityIpRow[] }>("/admin/security/ips?limit=20"),
+        api.get<HealthInfo>("/health"),
+        api.get<{ items: Array<{ id: string; excerpt: string; updatedAt: string }> }>("/admin/feedback/negative?limit=20"),
       ]);
       setOverview(overviewData);
       setSeries(seriesData);
       setUsers(usersData.users);
       setIps(ipsData.ips);
+      setHealth(healthData);
+      setFlagged(flaggedData.items);
     } catch {
       setError("Não foi possível carregar os dados do painel. Tente atualizar.");
     } finally {
@@ -94,12 +101,14 @@ export default function AdminDashboardPage() {
       )}
 
       {overview && (
+        <>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <StatCard
             label="Usuários totais"
             value={overview.totalUsers}
             hint={`+${range === "weekly" ? overview.newUsersThisWeek : overview.newUsersThisMonth} no período`}
           />
+          <StatCard label="Usuários ativos (7 dias)" value={overview.activeUsers7d} tone="default" />
           <StatCard
             label="Mensagens no chat"
             value={overview.totalChatMessages}
@@ -117,6 +126,19 @@ export default function AdminDashboardPage() {
             tone={overview.blockedIpsActive > 0 ? "rust" : "default"}
           />
         </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <StatCard label="Tokens processados" value={overview.totalTokens.toLocaleString("pt-BR")} hint={`Entrada ${overview.promptTokens.toLocaleString("pt-BR")} · saída ${overview.outputTokens.toLocaleString("pt-BR")}`} />
+          <StatCard label="Custo estimado (USD)" value={overview.estimatedCostUsd === null ? "—" : `$${overview.estimatedCostUsd.toFixed(4)}`} hint={overview.estimatedCostUsd === null ? "Configure os preços por milhão de tokens" : "estimativa acumulada"} tone="gold" />
+          <StatCard label="Latência média da IA" value={overview.averageLatencyMs === null ? "—" : `${overview.averageLatencyMs} ms`} />
+          <div className="card flex items-center gap-3 p-4">
+            <span className={`flex h-10 w-10 items-center justify-center rounded-full ${health?.status === "ok" ? "bg-forest/10 text-forest" : "bg-rust/10 text-rust"}`}><Activity size={18} /></span>
+            <div><p className="text-xs text-ink/55">API</p><p className="font-semibold">{health?.status === "ok" ? "Online" : "Indisponível"}</p><p className="text-xs text-ink/50">Pesquisa {health?.search === "on" ? "ativa" : "desativada"}</p></div>
+          </div>
+        </div>
+        <div className="card p-4"><h2 className="mb-3 font-display text-sm font-semibold">Avaliações das respostas</h2><p className="text-sm text-ink/65">{overview.positiveRatings} positivas · {overview.negativeRatings} negativas</p></div>
+        {overview.topTopics.length > 0 && <div className="card p-4"><h2 className="mb-3 font-display text-sm font-semibold">Temas mais frequentes (classificação aproximada)</h2><div className="flex flex-wrap gap-2">{overview.topTopics.map((item) => <span key={item.topic} className="rounded-full bg-paper px-3 py-1.5 text-xs text-ink/70">{item.topic.replaceAll("_", " ")} · {item.count}</span>)}</div></div>}
+        <div className="card overflow-hidden"><div className="border-b border-line px-4 py-3"><h2 className="font-display text-sm font-semibold">Respostas sinalizadas para revisão</h2><p className="mt-1 text-xs text-ink/50">Amostras limitadas da resposta, sem pergunta nem identificação do usuário.</p></div>{flagged.length ? <ul className="divide-y divide-line">{flagged.map((item) => <li key={item.id} className="space-y-1 px-4 py-3"><p className="whitespace-pre-wrap text-sm">{item.excerpt}{item.excerpt.length >= 500 ? "…" : ""}</p><time className="block text-xs text-ink/45">{new Date(item.updatedAt).toLocaleString("pt-BR")}</time></li>)}</ul> : <p className="px-4 py-5 text-sm text-ink/50">Nenhuma resposta negativa registrada.</p>}</div>
+        </>
       )}
 
       {series && (

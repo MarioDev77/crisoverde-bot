@@ -336,15 +336,30 @@ function staleSuffix(mem: UserMemory, key: string, now: Date): string {
 export function buildMemoryContext(memory: UserMemory, now: Date = new Date()): string {
   const mem = normalizeMemory(memory, now);
   const lines: string[] = [];
+  // Revalida registros antigos antes de inserir qualquer valor no prompt.
+  const safe = (value: string, max: number) => cleanValue(value, max);
 
-  if (mem.nome) lines.push(`- Nome: ${mem.nome}`);
-  if (mem.cidade) lines.push(`- Cidade: ${mem.cidade}`);
-  if (mem.profissao) lines.push(`- Ocupação: ${mem.profissao}${staleSuffix(mem, "profissao", now)}`);
-  if (mem.interesses.length)
-    lines.push(`- Interesses: ${mem.interesses.map((i) => i + staleSuffix(mem, `interesses:${i}`, now)).join("; ")}`);
-  if (mem.metas.length)
-    lines.push(`- Metas sustentáveis: ${mem.metas.map((m) => m + staleSuffix(mem, `metas:${m}`, now)).join("; ")}`);
-  if (mem.acoes_sustentaveis.length) lines.push(`- Ações ecológicas: ${mem.acoes_sustentaveis.join("; ")}`);
+  const nome = mem.nome ? safe(mem.nome, LIMITS.nome) : null;
+  const cidade = mem.cidade ? safe(mem.cidade, LIMITS.cidade) : null;
+  const profissao = mem.profissao ? safe(mem.profissao, LIMITS.profissao) : null;
+  if (nome) lines.push(`- Nome: ${nome}`);
+  if (cidade) lines.push(`- Cidade: ${cidade}`);
+  if (profissao) lines.push(`- Ocupação: ${profissao}${staleSuffix(mem, "profissao", now)}`);
+  const interesses = mem.interesses.flatMap((i) => {
+    const value = safe(i, LIMITS.item);
+    return value ? [`${value}${staleSuffix(mem, `interesses:${i}`, now)}`] : [];
+  });
+  const metas = mem.metas.flatMap((m) => {
+    const value = safe(m, LIMITS.item);
+    return value ? [`${value}${staleSuffix(mem, `metas:${m}`, now)}`] : [];
+  });
+  if (interesses.length) lines.push(`- Interesses: ${interesses.join("; ")}`);
+  if (metas.length) lines.push(`- Metas sustentáveis: ${metas.join("; ")}`);
+  const acoes = mem.acoes_sustentaveis.flatMap((a) => {
+    const value = safe(a, LIMITS.item);
+    return value ? [value] : [];
+  });
+  if (acoes.length) lines.push(`- Ações ecológicas: ${acoes.join("; ")}`);
   if (mem.pontuacao_crisomoeda > 0)
     lines.push(`- Crisomoedas registradas: ${mem.pontuacao_crisomoeda} (valor registrado, pode estar desatualizado)`);
   if (mem.ultimaConversa) lines.push(`- Última conversa: ${new Date(mem.ultimaConversa).toLocaleDateString("pt-BR")}`);
