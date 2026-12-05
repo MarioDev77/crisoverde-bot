@@ -96,6 +96,8 @@ export interface GenerateInput {
   onText?: (chunk: string) => void;
   /** Tied to a disconnected browser request so generation stops and does not waste quota. */
   signal?: AbortSignal;
+  /** Categoria fornecida por um fluxo confiável; nunca decidida por instruções do modelo. */
+  task?: "conversation" | "education" | "code" | "reasoning" | "research" | "file_analysis";
 }
 
 export interface UsageInfo {
@@ -115,6 +117,10 @@ export interface GenerateResult {
   usage: UsageInfo;
   latencyMs: number;
   attempts: number;
+  /** ID normalizado do provedor, quando gerado pelo roteador multi-modelo. */
+  provider?: string;
+  /** Custo efetivo reportado pelo provedor; null/ausente significa desconhecido. */
+  costUsd?: number | null;
 }
 
 export type AIErrorKind =

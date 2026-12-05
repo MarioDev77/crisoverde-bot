@@ -12,7 +12,7 @@
  */
 import { RequestHandler, Router, Request, Response } from "express";
 import { respondAIProviderError } from "../aiErrors";
-import { generate as realGenerate } from "../ai/gemini";
+import { generateWithProviders as realGenerate } from "../ai/providers";
 import { ChatUsageEvent, logChatEvent as realLogChatEvent } from "../auth";
 import { getKnowledgeForConversation as realGetKnowledge } from "../knowledge/store";
 import { logger } from "../logger";
@@ -82,6 +82,7 @@ export function createEducationRouter(guards: RequestHandler[], deps: Partial<Ed
         json: true,
         maxOutputTokens: quizMaxOutputTokens(quizReq.count),
         extendedTimeout: true,
+        task: "education",
       });
 
       if (result.blocked || !result.text) {

@@ -15,6 +15,9 @@ import type {
   HealthInfo,
 } from "@/lib/types";
 
+type AIProvider = { provider: string; modelId: string; configured: boolean; status: string; priceKind: string; allowedByCostPolicy: boolean; capabilities: { text: boolean; vision: boolean; streaming: boolean; json: boolean; embeddings: boolean } };
+type AIProvidersStatus = { defaultProvider: string; allowPaidModels: boolean; maxRetries: number; providers: AIProvider[] };
+
 type Range = "weekly" | "monthly";
 
 export default function AdminDashboardPage() {
@@ -28,18 +31,22 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [aiProviders, setAiProviders] = useState<AIProvidersStatus | null>(null);
+  const [providerTests, setProviderTests] = useState<Record<string, string>>({});
 
   const loadAll = useCallback(async (currentRange: Range, isRefresh = false) => {
-    isRefresh ? setRefreshing(true) : setLoading(true);
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
     setError(null);
     try {
-      const [overviewData, seriesData, usersData, ipsData, healthData, flaggedData] = await Promise.all([
+      const [overviewData, seriesData, usersData, ipsData, healthData, flaggedData, providersData] = await Promise.all([
         api.get<OverviewMetrics>("/admin/metrics/overview"),
         api.get<MetricsSeriesResponse>(`/admin/metrics/series?range=${currentRange}`),
         api.get<{ users: AdminUserRow[] }>("/admin/users?limit=50"),
         api.get<{ ips: SecurityIpRow[] }>("/admin/security/ips?limit=20"),
         api.get<HealthInfo>("/health"),
         api.get<{ items: Array<{ id: string; excerpt: string; updatedAt: string }> }>("/admin/feedback/negative?limit=20"),
+        api.get<AIProvidersStatus>("/admin/ai/providers").catch(() => null),
       ]);
       setOverview(overviewData);
       setSeries(seriesData);
@@ -47,6 +54,7 @@ export default function AdminDashboardPage() {
       setIps(ipsData.ips);
       setHealth(healthData);
       setFlagged(flaggedData.items);
+      setAiProviders(providersData);
     } catch {
       setError("Não foi possível carregar os dados do painel. Tente atualizar.");
     } finally {
@@ -100,6 +108,30 @@ export default function AdminDashboardPage() {
         </p>
       )}
 
+      {aiProviders && (
+        <section className="card space-y-4 p-4" aria-labelledby="ai-providers-heading">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div><h2 id="ai-providers-heading" className="font-display text-sm font-semibold">Provedores de IA</h2>
+              <p className="mt-1 text-xs text-ink/55">Padrão: {aiProviders.defaultProvider} · modelos pagos {aiProviders.allowPaidModels ? "liberados" : "bloqueados"} · até {aiProviders.maxRetries} tentativas de fallback</p></div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {aiProviders.providers.map((provider) => (
+              <div key={provider.provider} className="rounded-xl border border-line p-3">
+                <div className="flex items-start justify-between gap-2"><div><p className="font-medium capitalize">{provider.provider}</p><p className="break-all text-xs text-ink/55">{provider.modelId}</p></div>
+                  <span className="rounded-full bg-paper px-2 py-1 text-[11px] text-ink/65">{provider.status}</span></div>
+                <p className="mt-2 text-xs text-ink/55">{provider.configured ? "Credencial configurada" : "Credencial ausente"} · custo: {provider.priceKind} · {provider.allowedByCostPolicy ? "permitido" : "bloqueado por política"}</p>
+                <p className="mt-1 text-xs text-ink/45">Texto {provider.capabilities.text ? "✓" : "—"} · visão {provider.capabilities.vision ? "✓" : "—"} · streaming {provider.capabilities.streaming ? "✓" : "—"} · embeddings {provider.capabilities.embeddings ? "✓" : "—"}</p>
+                <div className="mt-3 flex items-center gap-2"><button className="btn-secondary !px-3 !py-1.5 text-xs" disabled={!provider.configured || providerTests[provider.provider] === "testando"} onClick={async () => {
+                  setProviderTests((state) => ({ ...state, [provider.provider]: "testando" }));
+                  try { const result = await api.post<{ ok: boolean; latencyMs: number; detail: string }>(`/admin/ai/providers/${provider.provider}/test`); setProviderTests((state) => ({ ...state, [provider.provider]: `${result.ok ? "OK" : "Falhou"} · ${result.latencyMs} ms · ${result.detail}` })); }
+                  catch { setProviderTests((state) => ({ ...state, [provider.provider]: "Teste falhou. Verifique os logs e a configuração no servidor." })); }
+                }}>Testar conexão</button><span role="status" className="text-xs text-ink/55">{providerTests[provider.provider] || ""}</span></div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {overview && (
         <>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -128,10 +160,10 @@ export default function AdminDashboardPage() {
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <StatCard label="Tokens processados" value={overview.totalTokens.toLocaleString("pt-BR")} hint={`Entrada ${overview.promptTokens.toLocaleString("pt-BR")} · saída ${overview.outputTokens.toLocaleString("pt-BR")}`} />
-          <StatCard label="Custo estimado (USD)" value={overview.estimatedCostUsd === null ? "—" : `$${overview.estimatedCostUsd.toFixed(4)}`} hint={overview.estimatedCostUsd === null ? "Configure os preços por milhão de tokens" : "estimativa acumulada"} tone="gold" />
+          <StatCard label="Custo calculado (USD)" value={overview.estimatedCostUsd === null ? "—" : `$${overview.estimatedCostUsd.toFixed(4)}`} hint={overview.costUnknownRequests ? `${overview.costUnknownRequests} chamadas sem preço conhecido` : "soma de chamadas com preço conhecido"} tone="gold" />
           <StatCard label="Resposta média" value={overview.averageRequestLatencyMs === null ? "—" : `${overview.averageRequestLatencyMs} ms`} hint="Requisição completa, incluindo persistência" />
           <StatCard label="Resposta lenta (P95)" value={overview.p95RequestLatencyMs === null ? "—" : `${overview.p95RequestLatencyMs} ms`} hint="5% das respostas demoram mais" />
-          <StatCard label="Gemini (média)" value={overview.averageLatencyMs === null ? "—" : `${overview.averageLatencyMs} ms`} />
+          <StatCard label="IA (média)" value={overview.averageLatencyMs === null ? "—" : `${overview.averageLatencyMs} ms`} />
           <StatCard label="Busca (média)" value={overview.averageSearchLatencyMs === null ? "—" : `${overview.averageSearchLatencyMs} ms`} />
           <StatCard label="Primeiro trecho" value={overview.averageFirstTokenLatencyMs === null ? "—" : `${overview.averageFirstTokenLatencyMs} ms`} hint="Tempo até começar a resposta" />
           <div className="card flex items-center gap-3 p-4">

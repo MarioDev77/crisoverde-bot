@@ -94,7 +94,9 @@ export async function initAuthDB(): Promise<void> {
       knowledge_latency_ms INTEGER,
       prompt_prep_latency_ms INTEGER,
       attempts INTEGER,
-      topic TEXT
+      topic TEXT,
+      provider TEXT,
+      cost_usd NUMERIC
     )
   `);
 
@@ -111,6 +113,8 @@ export async function initAuthDB(): Promise<void> {
   await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS prompt_prep_latency_ms INTEGER`);
   await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS attempts INTEGER`);
   await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS topic TEXT`);
+  await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS provider TEXT`);
+  await pool.query(`ALTER TABLE chat_events ADD COLUMN IF NOT EXISTS cost_usd NUMERIC`);
 
   await pool.query(`
     CREATE INDEX IF NOT EXISTS idx_chat_events_created_at ON chat_events (created_at)
@@ -254,6 +258,8 @@ export interface ChatUsageEvent {
   knowledgeLatencyMs?: number;
   promptPrepLatencyMs?: number;
   attempts?: number;
+  provider?: string;
+  costUsd?: number | null;
   /** Categoria agregada, sem guardar a pergunta nem conteúdo pessoal. */
   topic?: string;
 }
@@ -263,15 +269,16 @@ export async function logChatEvent(userId: string, usage: ChatUsageEvent = {}): 
     const safeInt = (value: number | null | undefined) => Number.isFinite(value) && value! > 0 ? Math.floor(value!) : 0;
     await pool.query(
       `INSERT INTO chat_events (user_id, prompt_tokens, output_tokens, total_tokens, model, latency_ms,
-        request_latency_ms, first_token_latency_ms, search_latency_ms, knowledge_latency_ms, prompt_prep_latency_ms, attempts, topic)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+        request_latency_ms, first_token_latency_ms, search_latency_ms, knowledge_latency_ms, prompt_prep_latency_ms, attempts, topic, provider, cost_usd)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
       [userId, safeInt(usage.promptTokens), safeInt(usage.outputTokens), safeInt(usage.totalTokens),
         usage.model?.slice(0, 100) ?? null, safeInt(usage.latencyMs) || null,
         safeInt(usage.requestLatencyMs) || null,
         usage.firstTokenLatencyMs === 0 ? 0 : safeInt(usage.firstTokenLatencyMs) || null,
         safeInt(usage.searchLatencyMs) || null, safeInt(usage.knowledgeLatencyMs) || null,
         safeInt(usage.promptPrepLatencyMs) || null, safeInt(usage.attempts) || null,
-        usage.topic?.slice(0, 40) ?? null]
+        usage.topic?.slice(0, 40) ?? null, usage.provider?.slice(0, 40) ?? null,
+        Number.isFinite(usage.costUsd) && usage.costUsd! >= 0 ? usage.costUsd : null]
     );
   } catch (err) {
     logger.error("Falha ao registrar chat_event", { err: String(err) });

@@ -1,8 +1,10 @@
 node_modules/
 dist/
 .env
+.env.*
+!.env.example
 *.log
 .DS_Store
 
-evals/reports/*
-!evals/reports/.gitkeep
+**/evals/reports/*
+!**/evals/reports/.gitkeep

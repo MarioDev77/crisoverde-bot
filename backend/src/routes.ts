@@ -27,6 +27,7 @@ import {
 } from "./security";
 import { injectionGuard, advancedRateLimit } from "./securityMiddleware";
 import { logger } from "./logger";
+import { getAIProviderStatus, testAIProvider, type AIProviderId } from "./ai/providers";
 import {
   createUser,
   findUserByEmail,
@@ -363,6 +364,7 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
       searchQuery: cleanMessage,
       forceSearch: modeForcesSearch(safeMode),
       fastGreeting,
+      task: safeMode === "developer" ? "code" : ["teacher", "qa", "challenge", "steps", "exercises", "activities", "resources"].includes(safeMode) ? "education" : safeMode === "sustainability" ? "research" : undefined,
       additionalMemoryContext: relevantMemories,
       ...(wantsStream ? {
         signal: streamAbort.signal,
@@ -387,7 +389,7 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
     const persistMs = Date.now() - tPersist;
     const requestLatencyMs = Date.now() - tStart;
     void logChatEvent(sid, {
-      ...meta?.usage, model: meta?.model, latencyMs: meta?.latencyMs,
+      ...meta?.usage, model: meta?.model, provider: meta?.provider, costUsd: meta?.costUsd, latencyMs: meta?.latencyMs,
       requestLatencyMs, searchLatencyMs: meta?.searchLatencyMs, knowledgeLatencyMs: meta?.knowledgeLatencyMs,
       firstTokenLatencyMs: meta?.firstTokenLatencyMs, promptPrepLatencyMs: meta?.promptPrepLatencyMs,
       attempts: meta?.attempts, topic: classifyChatTopic(cleanMessage),
@@ -636,6 +638,33 @@ router.delete("/security/cleanup", requireAdmin, async (req: Request, res: Respo
 
 // ─── Rotas do painel administrativo (login + papel admin) ────────────────────
 // Todas as rotas administrativas usam a sessão de login e exigem role "admin".
+
+router.get(
+  "/admin/ai/providers",
+  requireAuth,
+  requireAdminRole,
+  (_req: Request, res: Response) => res.status(200).json(getAIProviderStatus())
+);
+
+router.post(
+  "/admin/ai/providers/:provider/test",
+  requireAuth,
+  requireAdminRole,
+  async (req: Request, res: Response) => {
+    const provider = req.params.provider;
+    const allowed: AIProviderId[] = ["gemini", "groq", "openrouter", "nvidia", "cloudflare"];
+    if (!allowed.includes(provider as AIProviderId)) return res.status(400).json({ error: "Provedor inválido." });
+    try {
+      const result = await testAIProvider(provider as AIProviderId);
+      return res.status(result.ok ? 200 : 503).json(result);
+    } catch (error) {
+      const status = error instanceof AIProviderError ? error.status : undefined;
+      const kind = error instanceof AIProviderError ? error.kind : "unknown";
+      logger.warn("Teste do provedor de IA falhou", { provider, kind, status });
+      return res.status(503).json({ ok: false, latencyMs: 0, detail: "Teste do provedor falhou; consulte o estado das credenciais e os logs do serviço." });
+    }
+  }
+);
 
 router.get(
   "/admin/metrics/overview",

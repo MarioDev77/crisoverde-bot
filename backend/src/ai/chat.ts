@@ -8,7 +8,8 @@ import { logger } from "../logger";
 import { isSearchProviderConfigured } from "../search";
 import { buildSystemPrompt, SearchStatus } from "../prompts";
 import { getKnowledgeForConversation } from "../knowledge/store";
-import { generate, GenerateResult, GeminiTurn } from "./gemini";
+import { GenerateResult, GeminiTurn } from "./gemini";
+import { generateWithProviders, classifyTask, type AITask } from "./providers";
 import { sanitizeHistory, selectHistory, toTurns } from "./context";
 import { orchestrate } from "./orchestrator";
 
@@ -17,7 +18,7 @@ export interface GetReplyResult {
   sources?: SourceRef[];
   /** Telemetria da chamada (usada pela suíte de avaliação e por logs; a rota /chat não a expõe ao cliente). */
   meta?: Pick<GenerateResult, "model" | "latencyMs" | "attempts" | "usage" | "truncated" | "blocked">
-    & { searchLatencyMs: number; knowledgeLatencyMs: number; promptPrepLatencyMs: number; pipelineLatencyMs: number; firstTokenLatencyMs: number | null; fastPath?: boolean };
+    & { provider?: string; costUsd?: number | null; searchLatencyMs: number; knowledgeLatencyMs: number; promptPrepLatencyMs: number; pipelineLatencyMs: number; firstTokenLatencyMs: number | null; fastPath?: boolean };
 }
 
 const BLOCKED_REPLY =
@@ -66,6 +67,7 @@ export interface GetReplyOptions {
   /** Teto de saída e tempo estendido para documentos longos solicitados explicitamente. */
   maxOutputTokens?: number;
   extendedTimeout?: boolean;
+  task?: AITask;
 }
 
 /** Saudações isoladas podem receber resposta local: não há pergunta para o modelo pesquisar ou raciocinar. */
@@ -155,7 +157,9 @@ export async function getReply(
   const turns = toTurns(trimmedHistory, finalUserText, attachmentParts);
   const promptPrepLatencyMs = Date.now() - knowledgeStarted - knowledgeLatencyMs;
 
-  logger.debug("Enviando para Gemini", {
+  const task = opts.task ?? classifyTask(userMessage, !!attachmentParts?.length);
+  logger.debug("Enviando solicitação ao roteador de IA", {
+    task,
     searchStatus,
     historyLength: trimmedHistory.length,
     turns: turns.length,
@@ -171,7 +175,7 @@ export async function getReply(
   } : undefined;
   let result: GenerateResult;
   try {
-    result = await generate({ systemInstruction, turns, onText, signal: opts.signal, maxOutputTokens: opts.maxOutputTokens, extendedTimeout: opts.extendedTimeout });
+    result = await generateWithProviders({ systemInstruction, turns, onText, signal: opts.signal, maxOutputTokens: opts.maxOutputTokens, extendedTimeout: opts.extendedTimeout, task });
   } catch (error) {
     logger.warn("Latência do pipeline de chat antes da falha", {
       searchMs: searchLatencyMs,
@@ -179,12 +183,14 @@ export async function getReply(
       promptPrepMs: promptPrepLatencyMs,
       geminiMs: Date.now() - geminiStarted,
       pipelineMs: Date.now() - pipelineStarted,
-      failureStage: "gemini",
+      failureStage: "ai_provider",
     });
     throw error;
   }
   const meta = {
     model: result.model,
+    provider: result.provider,
+    costUsd: result.costUsd,
     latencyMs: result.latencyMs,
     attempts: result.attempts,
     usage: result.usage,
@@ -205,6 +211,7 @@ export async function getReply(
     pipelineMs: meta.pipelineLatencyMs,
     attempts: result.attempts,
     model: result.model,
+    provider: result.provider,
   });
 
   if (result.blocked) {

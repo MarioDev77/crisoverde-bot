@@ -37,6 +37,7 @@ export interface OverviewMetrics {
   averageSearchLatencyMs: number | null;
   averageFirstTokenLatencyMs: number | null;
   estimatedCostUsd: number | null;
+  costUnknownRequests: number;
   topTopics: Array<{ topic: string; count: number }>;
   positiveRatings: number;
   negativeRatings: number;
@@ -120,6 +121,9 @@ export async function getOverview(): Promise<OverviewMetrics> {
         FILTER (WHERE request_latency_ms > 0))::int AS p95_request_latency_ms,
       ROUND(AVG(search_latency_ms) FILTER (WHERE search_latency_ms > 0))::int AS average_search_latency_ms,
       ROUND(AVG(first_token_latency_ms) FILTER (WHERE first_token_latency_ms IS NOT NULL))::int AS average_first_token_latency_ms
+      , COALESCE(SUM(cost_usd), 0)::float AS recorded_cost_usd,
+      COUNT(*) FILTER (WHERE cost_usd IS NOT NULL)::int AS cost_known_requests,
+      COUNT(*) FILTER (WHERE total_tokens > 0 AND cost_usd IS NULL)::int AS cost_unknown_requests
       FROM chat_events`),
     pool.query(`SELECT topic, COUNT(*)::int AS count FROM chat_events
       WHERE topic IS NOT NULL GROUP BY topic ORDER BY count DESC, topic ASC LIMIT 8`),
@@ -127,10 +131,6 @@ export async function getOverview(): Promise<OverviewMetrics> {
       COUNT(*) FILTER (WHERE rating = -1)::int AS negative FROM conversation_feedback`),
   ]);
 
-  const promptPrice = Number(process.env.TOKEN_PRICE_INPUT_PER_MTOK);
-  const outputPrice = Number(process.env.TOKEN_PRICE_OUTPUT_PER_MTOK);
-  const pricesConfigured = Number.isFinite(promptPrice) && promptPrice >= 0 && Number.isFinite(outputPrice) && outputPrice >= 0
-    && process.env.TOKEN_PRICE_INPUT_PER_MTOK?.trim() !== "" && process.env.TOKEN_PRICE_OUTPUT_PER_MTOK?.trim() !== "";
   const usage = usageRes.rows[0];
   const promptTokens = Number(usage.prompt_tokens ?? 0);
   const outputTokens = Number(usage.output_tokens ?? 0);
@@ -154,7 +154,8 @@ export async function getOverview(): Promise<OverviewMetrics> {
     p95RequestLatencyMs: usage.p95_request_latency_ms === null ? null : Number(usage.p95_request_latency_ms),
     averageSearchLatencyMs: usage.average_search_latency_ms === null ? null : Number(usage.average_search_latency_ms),
     averageFirstTokenLatencyMs: usage.average_first_token_latency_ms === null ? null : Number(usage.average_first_token_latency_ms),
-    estimatedCostUsd: pricesConfigured ? (promptTokens * promptPrice + outputTokens * outputPrice) / 1_000_000 : null,
+    estimatedCostUsd: Number(usage.cost_known_requests ?? 0) > 0 ? Number(usage.recorded_cost_usd ?? 0) : null,
+    costUnknownRequests: Number(usage.cost_unknown_requests ?? 0),
     topTopics: topicsRes.rows.map((row) => ({ topic: row.topic, count: Number(row.count) })),
     positiveRatings: Number(feedbackRes.rows[0].positive ?? 0),
     negativeRatings: Number(feedbackRes.rows[0].negative ?? 0),
