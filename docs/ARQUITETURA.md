@@ -69,7 +69,7 @@ no ambiente e a chave de produção não foi usada. A inspeção visual em naveg
 
 ## O que falta e depende de configuração ou conteúdo do responsável
 
-1. Configurar `BACKEND_API_URL` na hospedagem Next.js para a URL do backend; o frontend agora usa o BFF e não pode mais chamar a API de backend diretamente.
+1. `BACKEND_API_URL` na hospedagem Next.js pode substituir o fallback de produção (útil para staging); o destino padrão do projeto é `https://crisoverde-bot-production.up.railway.app`.
 2. Preencher e revisar as entradas oficiais que permanecem em rascunho na base de conhecimento.
 3. Configurar preços atuais em `TOKEN_PRICE_INPUT_PER_MTOK` e `TOKEN_PRICE_OUTPUT_PER_MTOK` para mostrar estimativas; sem esses valores o painel exibe “—”.
 4. Rodar `npm run eval:live -- --judge` e `test:db`/`test:e2e` em ambiente isolado com Gemini e PostgreSQL de teste, e verificar deploy e dispositivos reais.

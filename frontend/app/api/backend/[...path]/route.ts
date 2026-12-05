@@ -5,6 +5,10 @@ export const dynamic = "force-dynamic";
 
 type RouteContext = { params: { path: string[] } };
 
+// Backend público deste projeto. BACKEND_API_URL continua permitindo trocar
+// o destino em staging/preview sem expor a URL ao navegador.
+const PRODUCTION_BACKEND_URL = "https://crisoverde-bot-production.up.railway.app";
+
 async function proxy(request: NextRequest, { params }: RouteContext): Promise<Response> {
   const method = request.method.toUpperCase();
   const isMutation = ["POST", "PATCH", "PUT", "DELETE"].includes(method);
@@ -13,11 +17,10 @@ async function proxy(request: NextRequest, { params }: RouteContext): Promise<Re
     return NextResponse.json({ error: "Origem não permitida.", code: "ORIGIN_NOT_ALLOWED" }, { status: 403 });
   }
 
-  const configuredBase = process.env.BACKEND_API_URL;
-  const backendBase = configuredBase || (process.env.NODE_ENV === "development" ? "http://localhost:3001" : "");
-  if (!backendBase) {
-    return NextResponse.json({ error: "Serviço indisponível.", code: "BACKEND_NOT_CONFIGURED" }, { status: 503 });
-  }
+  const configuredBase = process.env.BACKEND_API_URL?.trim();
+  const backendBase = configuredBase || (process.env.NODE_ENV === "development"
+    ? "http://localhost:3001"
+    : PRODUCTION_BACKEND_URL);
 
   const encodedPath = params.path.map((part) => encodeURIComponent(part)).join("/");
   const target = `${backendBase.replace(/\/+$/, "")}/api/${encodedPath}${request.nextUrl.search}`;
