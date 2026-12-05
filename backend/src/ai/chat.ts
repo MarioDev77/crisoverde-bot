@@ -63,6 +63,9 @@ export interface GetReplyOptions {
   additionalSystemInstruction?: string;
   /** Memórias estruturadas recuperadas por correspondência lexical e filtradas por usuário. */
   additionalMemoryContext?: string;
+  /** Teto de saída e tempo estendido para documentos longos solicitados explicitamente. */
+  maxOutputTokens?: number;
+  extendedTimeout?: boolean;
 }
 
 /** Saudações isoladas podem receber resposta local: não há pergunta para o modelo pesquisar ou raciocinar. */
@@ -168,7 +171,7 @@ export async function getReply(
   } : undefined;
   let result: GenerateResult;
   try {
-    result = await generate({ systemInstruction, turns, onText, signal: opts.signal });
+    result = await generate({ systemInstruction, turns, onText, signal: opts.signal, maxOutputTokens: opts.maxOutputTokens, extendedTimeout: opts.extendedTimeout });
   } catch (error) {
     logger.warn("Latência do pipeline de chat antes da falha", {
       searchMs: searchLatencyMs,

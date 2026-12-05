@@ -145,4 +145,18 @@ export const api = {
     URL.revokeObjectURL(href);
     return filename;
   },
+  file: async (path: string, body: unknown): Promise<Blob> => {
+    const res = await fetch(`${API_PREFIX}${path}`, {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      throw new ApiError(data?.error || `Erro ${res.status}`, res.status, data?.code);
+    }
+    return res.blob();
+  },
 };
