@@ -26,7 +26,7 @@
     "morgan": "^1.10.0",
     "pdfkit": "^0.21.0",
     "pg": "^8.21.0",
-    "pptxgenjs": "^4.0.0",
+    "pptxgenjs": "^4.0.1",
     "undici": "^6.21.1"
   },
   "devDependencies": {
