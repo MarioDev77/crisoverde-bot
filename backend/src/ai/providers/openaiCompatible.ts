@@ -50,7 +50,12 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
     const forwardAbort = () => controller.abort(input.signal?.reason);
     if (input.signal?.aborted) forwardAbort();
     else input.signal?.addEventListener("abort", forwardAbort, { once: true });
-    const timer = setTimeout(() => controller.abort(new DOMException("Timeout", "TimeoutError")), this.cfg.timeoutMs);
+    // Long, explicitly detailed requests get a larger generation window so a
+    // healthy stream is not cut off at the normal short-turn deadline.
+    const requestTimeoutMs = input.extendedTimeout
+      ? Math.min(this.cfg.timeoutMs * 2, 90_000)
+      : this.cfg.timeoutMs;
+    const timer = setTimeout(() => controller.abort(new DOMException("Timeout", "TimeoutError")), requestTimeoutMs);
     let streamedText = "";
     try {
       const response = await fetch(`${this.cfg.baseUrl.replace(/\/+$/, "")}/chat/completions`, {
@@ -124,7 +129,7 @@ export class OpenAICompatibleAdapter implements ProviderAdapter {
       };
     } catch (error) {
       if (error instanceof AIProviderError) throw error;
-      if (error instanceof Error && error.name === "AbortError") throw new AIProviderError("timeout", `Timeout em ${this.id}`);
+      if (error instanceof Error && (error.name === "AbortError" || error.name === "TimeoutError")) throw new AIProviderError("timeout", `Timeout em ${this.id} após ${requestTimeoutMs}ms`);
       // Do not include request body, headers, provider response body, or API secrets in errors/logs.
       if (streamedText) throw new AIProviderError("unavailable", `Fluxo de ${this.id} interrompido após início`);
       throw new AIProviderError("unavailable", `Falha de rede em ${this.id}`);

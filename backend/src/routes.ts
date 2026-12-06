@@ -403,6 +403,8 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
     const updatedMemory = fastGreeting ? undefined : !automaticMemoryEnabled || suspicious ? memory! : extractFromMessage(cleanMessage, memory!);
     if (!fastGreeting && automaticMemoryEnabled && !suspicious) await saveMemory(sid, updatedMemory!);
     const relevantMemories = fastGreeting || suspicious ? "" : await getRelevantUserMemories(sid, cleanMessage);
+    const extendedAIWindow = cleanMessage.length >= 1200
+      || /\b(minucioso|minuciosa|detalhado|detalhada|exaustivo|exaustiva|completo|completa|passo a passo|relatorio|analise aprofundada)\b/i.test(cleanMessage);
 
     // Só turnos "assistant" assinados por este servidor para ESTE usuário entram no contexto.
     const boundedHistory = Array.isArray(history) ? history.slice(-40) : [];
@@ -414,6 +416,7 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
       forceSearch: modeForcesSearch(safeMode),
       fastGreeting,
       task: safeMode === "developer" ? "code" : ["teacher", "qa", "challenge", "steps", "exercises", "activities", "resources"].includes(safeMode) ? "education" : safeMode === "sustainability" ? "research" : undefined,
+      extendedTimeout: extendedAIWindow,
       additionalMemoryContext: relevantMemories,
       ...(wantsStream ? {
         signal: streamAbort.signal,
