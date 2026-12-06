@@ -11,26 +11,44 @@ export function useViewportHeight() {
   useEffect(() => {
     const vv = window.visualViewport;
     const root = document.documentElement;
-    const apply = () => {
-      const visibleHeight = vv?.height ?? window.innerHeight;
-      const visibleTop = vv?.offsetTop ?? 0;
-      root.style.setProperty("--app-h", `${Math.round(visibleHeight)}px`);
-      root.style.setProperty("--app-top", `${Math.round(visibleTop)}px`);
-      // o iOS rola a página para "mostrar" o campo; como o layout já encolheu, volta ao topo
-      if (window.scrollY !== 0) window.scrollTo(0, 0);
+    let frame: number | null = null;
+    let pendingHeight = false;
+    let pendingTop = false;
+    const schedule = (height: boolean, top: boolean) => {
+      pendingHeight ||= height;
+      pendingTop ||= top;
+      if (frame !== null) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = null;
+        if (pendingHeight) {
+          const visibleHeight = Math.max(1, Math.round(vv?.height ?? window.innerHeight));
+          const nextHeight = `${visibleHeight}px`;
+          if (root.style.getPropertyValue("--app-h") !== nextHeight) root.style.setProperty("--app-h", nextHeight);
+        }
+        if (pendingTop) {
+          const visibleTop = Math.max(0, Math.round(vv?.offsetTop ?? 0));
+          const nextTop = `${visibleTop}px`;
+          if (root.style.getPropertyValue("--app-top") !== nextTop) root.style.setProperty("--app-top", nextTop);
+        }
+        pendingHeight = false;
+        pendingTop = false;
+      });
     };
+    const apply = () => schedule(true, true);
+    const applyTop = () => schedule(false, true);
     document.documentElement.classList.add("criso-chat-active");
     document.body.classList.add("criso-chat-active");
     apply();
     vv?.addEventListener("resize", apply);
-    vv?.addEventListener("scroll", apply);
+    vv?.addEventListener("scroll", applyTop);
     window.addEventListener("resize", apply);
     window.addEventListener("orientationchange", apply);
     return () => {
       vv?.removeEventListener("resize", apply);
-      vv?.removeEventListener("scroll", apply);
+      vv?.removeEventListener("scroll", applyTop);
       window.removeEventListener("resize", apply);
       window.removeEventListener("orientationchange", apply);
+      if (frame !== null) window.cancelAnimationFrame(frame);
       root.style.removeProperty("--app-h");
       root.style.removeProperty("--app-top");
       root.classList.remove("criso-chat-active");

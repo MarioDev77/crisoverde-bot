@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from "react";
 import { FileText, Image as ImageIcon, Loader2, Mic, Paperclip, Send, Square, X } from "lucide-react";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import type { ChatAttachment, ChatMode } from "@/hooks/useChat";
@@ -42,11 +42,12 @@ export function Composer({ value, onChange, onSend, onStop, busy, locked, max, i
   const recording = voice.recording;
 
   // Campo expansível: cresce com o texto até ~10 linhas, depois rola por dentro.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = inputRef.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+    const nextHeight = Math.min(el.scrollHeight, 220);
+    if (el.offsetHeight !== nextHeight) el.style.height = `${nextHeight}px`;
   }, [value, inputRef]);
 
   function keyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
