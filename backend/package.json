@@ -27,7 +27,7 @@
     "pdfkit": "^0.21.0",
     "pg": "^8.21.0",
     "pptxgenjs": "^4.0.0",
-    "undici": "^6.21.1"
+    "undici": "^8.14.0"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
