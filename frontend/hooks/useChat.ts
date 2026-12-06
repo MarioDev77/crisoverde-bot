@@ -105,6 +105,7 @@ export function useChat(store: ConversationsStore, searchEnabled: boolean) {
               partialReplyText += chunk;
               if (!partialReplyId) {
                 partialReplyId = uid();
+                setTypingId(partialReplyId);
                 append(convId, { id: partialReplyId, role: "assistant", content: partialReplyText });
               } else {
                 store.updateMessage(convId, partialReplyId, {
@@ -118,7 +119,10 @@ export function useChat(store: ConversationsStore, searchEnabled: boolean) {
         if (finalId !== convId) { store.replaceId(convId, finalId); }
         const replyId = partialReplyId ?? uid();
         if (partialReplyId) store.updateMessage(finalId, replyId, { content: data.reply, sources: data.sources, sig: data.sig });
-        else append(finalId, { id: replyId, role: "assistant", content: data.reply, sources: data.sources, sig: data.sig });
+        else {
+          setTypingId(replyId);
+          append(finalId, { id: replyId, role: "assistant", content: data.reply, sources: data.sources, sig: data.sig });
+        }
         if (data.conversationId) void store.refresh();
       } catch (err) {
         if (controller.signal.aborted) {

@@ -79,6 +79,7 @@ export function MessageList({ messages, conversationId, busy, searching, error, 
               key={m.id}
               message={m}
               typing={m.id === typingId}
+              streaming={busy && m.id === typingId}
               showActions={m.id === lastAssistantId}
               onTick={followTyping}
               onFinishTyping={onFinishTyping}
@@ -88,14 +89,12 @@ export function MessageList({ messages, conversationId, busy, searching, error, 
             />
           ))}
 
-          {busy && (
+          {busy && !typingId && (
             <div className="flex items-center gap-3.5" role="status">
-              <Mascot size={28} decorative className="shrink-0" />
+              <Mascot size={28} decorative animated className="shrink-0" />
               <span className="sr-only">A CRISO.AI está respondendo</span>
               <div className="flex items-center gap-2.5 text-sm text-criso-muted" aria-hidden="true">
-                <span className="flex items-center gap-1">
-                  <Dot /> <Dot delay="160ms" /> <Dot delay="320ms" />
-                </span>
+                <ThinkingGlyph searching={searching} />
                 {searching ? "Pesquisando na internet…" : "Pensando…"}
               </div>
               <button
@@ -150,6 +149,7 @@ export function MessageList({ messages, conversationId, busy, searching, error, 
 function Message({
   message: m,
   typing,
+  streaming,
   showActions,
   canRate,
   onRate,
@@ -159,6 +159,7 @@ function Message({
 }: {
   message: UiMessage;
   typing: boolean;
+  streaming: boolean;
   showActions: boolean;
   canRate: boolean;
   onRate: Props["onRate"];
@@ -186,7 +187,7 @@ function Message({
         <div className="text-[15.5px] leading-[1.75]">
           {typing ? (
             <>
-              <TypedMessage text={m.content} onDone={onFinishTyping} onTick={onTick} />
+              <TypedMessage text={m.content} streaming={streaming} onDone={onFinishTyping} onTick={onTick} />
               <button
                 onClick={onFinishTyping}
                 className="mt-2 text-xs text-criso-muted underline-offset-2 transition-colors hover:text-criso-link hover:underline"
@@ -267,6 +268,27 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function Dot({ delay = "0ms" }: { delay?: string }) {
-  return <span className="criso-dot h-1.5 w-1.5 rounded-full bg-criso-accent" style={{ animationDelay: delay }} />;
+function ThinkingGlyph({ searching }: { searching: boolean }) {
+  return (
+    <svg className={`criso-thinking-glyph ${searching ? "criso-thinking-glyph--search" : ""}`} viewBox="0 0 28 24" width="28" height="24" fill="none">
+      {searching ? (
+        <>
+          <circle className="criso-glyph-orbit" cx="11" cy="10" r="7" />
+          <path className="criso-glyph-handle" d="m16.2 15.2 5 5" />
+          <path className="criso-glyph-scan" d="M4 10h14" />
+          <circle className="criso-glyph-node criso-glyph-node--one" cx="7" cy="10" r="1.5" />
+          <circle className="criso-glyph-node criso-glyph-node--two" cx="11" cy="10" r="1.5" />
+          <circle className="criso-glyph-node criso-glyph-node--three" cx="15" cy="10" r="1.5" />
+        </>
+      ) : (
+        <>
+          <path className="criso-glyph-wire" d="m5 18 9-14 9 14H5Z" />
+          <path className="criso-glyph-trace" d="m5 18 9-14 9 14H5Z" />
+          <circle className="criso-glyph-node criso-glyph-node--one" cx="5" cy="18" r="2" />
+          <circle className="criso-glyph-node criso-glyph-node--two" cx="14" cy="4" r="2" />
+          <circle className="criso-glyph-node criso-glyph-node--three" cx="23" cy="18" r="2" />
+        </>
+      )}
+    </svg>
+  );
 }
