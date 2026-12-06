@@ -70,6 +70,9 @@ async function run() {
   process.env.CLOUDFLARE_API_TOKEN = "fake-cloudflare-token";
   process.env.CLOUDFLARE_ACCOUNT_ID = "fake-account";
   process.env.AI_ALLOW_PAID_MODELS = "true";
+  const cloudflareModel = listAIModels().find((model) => model.provider === "cloudflare");
+  assert.equal(cloudflareModel?.modelId, "@cf/qwen/qwen3.8-27b");
+  assert.equal(cloudflareModel?.configured, true);
   const calls: Array<{ url: string; method: string }> = [];
   globalThis.fetch = async (input, init) => {
     const url = String(input);

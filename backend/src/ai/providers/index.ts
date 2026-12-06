@@ -6,7 +6,8 @@ export type { AIProviderId, AITask, ModelRecord } from "./contracts";
 
 const day = "2026-12-05";
 const textCapabilities: ModelCapabilities = { text: true, vision: false, streaming: true, json: false, tools: false, embeddings: false };
-const MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,179}$/;
+// Cloudflare Workers AI model IDs use the documented `@cf/namespace/model` form.
+const MODEL_ID = /^@?[A-Za-z0-9][A-Za-z0-9._:/@-]{0,179}$/;
 const paidAllowed = (provider?: AIProviderId) => process.env.AI_ALLOW_PAID_MODELS === "true"
   || (!!provider && process.env[`AI_ALLOW_PAID_${provider.toUpperCase()}`] === "true");
 const configuredRetries = () => {
