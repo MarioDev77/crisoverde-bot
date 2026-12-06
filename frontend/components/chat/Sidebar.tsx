@@ -212,7 +212,7 @@ export function Sidebar(p: Props) {
         </div>
 
         {/* Perfil */}
-        <div className="relative shrink-0 border-t border-criso-line p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="criso-safe-bottom relative shrink-0 border-t border-criso-line p-3">
           <SettingsMenu
             open={settingsOpen}
             onClose={() => setSettingsOpen(false)}

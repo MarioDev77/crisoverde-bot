@@ -87,7 +87,7 @@ export function ConversationList({
               if (e.key === "Escape") setRenaming(null);
             }}
             aria-label="Novo título da conversa"
-            className="h-9 w-full rounded-lg border border-criso-accent bg-criso-bg px-3 text-sm text-criso-text outline-none ring-2 ring-criso-accent/20"
+            className="h-9 w-full rounded-lg border border-criso-accent bg-criso-bg px-3 text-base text-criso-text outline-none ring-2 ring-criso-accent/20"
           />
         </li>
       );

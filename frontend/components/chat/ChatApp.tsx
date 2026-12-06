@@ -201,7 +201,7 @@ export function ChatApp() {
   const title = view === "history" ? "Histórico" : view === "favorites" ? "Favoritos" : active?.title ?? "";
 
   return (
-    <div className="criso-theme flex overflow-hidden" style={{ height: "var(--app-h, 100dvh)" }}>
+    <div className="criso-theme criso-chat-root flex overflow-hidden">
       <Sidebar
         collapsed={collapsed}
         onToggleCollapsed={toggleCollapsed}

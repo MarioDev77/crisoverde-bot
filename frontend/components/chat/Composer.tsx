@@ -94,7 +94,7 @@ export function Composer({ value, onChange, onSend, onStop, busy, locked, max, i
     "inline-flex h-9 items-center gap-1.5 rounded-full px-2.5 text-[13px] text-criso-muted transition-colors hover:bg-criso-raised hover:text-criso-text sm:px-3";
 
   return (
-    <div className="px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-5">
+    <div className="criso-safe-bottom px-3 sm:px-6">
       <div className="mx-auto w-full max-w-3xl">
         <div className="rounded-3xl border border-criso-line bg-criso-surface shadow-[0_1px_2px_rgb(0_0_0/0.04),0_6px_24px_-12px_rgb(0_0_0/0.12)] transition-[border-color,box-shadow] focus-within:border-criso-accent/50 focus-within:ring-4 focus-within:ring-criso-accent/10">
           {files.length > 0 && (
@@ -130,7 +130,7 @@ export function Composer({ value, onChange, onSend, onStop, busy, locked, max, i
             placeholder="Digite sua mensagem..."
             aria-label="Mensagem para a CRISO.AI"
             enterKeyHint="send"
-            className="block max-h-[220px] min-h-[52px] w-full resize-none bg-transparent px-5 pb-1 pt-4 text-base leading-6 text-criso-text placeholder:text-criso-faint focus:outline-none sm:text-[15.5px]"
+            className="block max-h-[220px] min-h-[52px] w-full resize-none bg-transparent px-5 pb-1 pt-4 text-base leading-6 text-criso-text placeholder:text-criso-faint focus:outline-none"
           />
 
           <div className="flex items-center gap-0.5 px-2.5 pb-2.5 pt-1 sm:px-3 sm:pb-3">

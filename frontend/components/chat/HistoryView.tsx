@@ -66,7 +66,7 @@ export function HistoryView({ kind, conversations, favorites, activeId, pendingI
             onChange={(e) => setQuery(e.target.value)}
             placeholder={isFav ? "Buscar nos favoritos" : "Buscar nas conversas"}
             aria-label={isFav ? "Buscar nos favoritos" : "Buscar nas conversas"}
-            className="h-11 w-full rounded-xl border border-criso-line bg-criso-surface pl-11 pr-10 text-base text-criso-text placeholder:text-criso-faint focus:border-criso-accent/60 focus:outline-none focus:ring-4 focus:ring-criso-accent/10 sm:text-sm [&::-webkit-search-cancel-button]:hidden"
+            className="h-11 w-full rounded-xl border border-criso-line bg-criso-surface pl-11 pr-10 text-base text-criso-text placeholder:text-criso-faint focus:border-criso-accent/60 focus:outline-none focus:ring-4 focus:ring-criso-accent/10 [&::-webkit-search-cancel-button]:hidden"
           />
           {query && (
             <button

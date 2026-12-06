@@ -27,6 +27,99 @@
   }
 }
 
+/* O chat é uma aplicação de tela inteira; o restante do site continua rolável. */
+html.criso-chat-active,
+body.criso-chat-active {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body.criso-chat-active {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.criso-chat-root {
+  position: fixed;
+  inset-inline: 0;
+  top: var(--app-top, 0px);
+  box-sizing: border-box;
+  width: 100%;
+  height: 100vh;
+  height: -webkit-fill-available;
+  height: 100dvh;
+  height: var(--app-h, 100dvh);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding-right: env(safe-area-inset-right);
+  padding-left: env(safe-area-inset-left);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body.criso-chat-active button {
+  min-width: 44px;
+  min-height: 44px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.criso-chat-root .criso-safe-bottom {
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+}
+
+body.criso-chat-active input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+body.criso-chat-active textarea,
+body.criso-chat-active select {
+  min-width: 0;
+  font-size: 16px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.criso-chat-root [role="log"] {
+  min-width: 0;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.criso-chat-root [role="log"] img,
+.criso-chat-root [role="log"] video,
+.criso-chat-root [role="log"] iframe,
+.criso-chat-root [role="log"] table {
+  max-width: 100%;
+}
+
+.criso-chat-root [role="log"] pre {
+  max-width: 100%;
+}
+
+.criso-chat-root [role="log"] a,
+.criso-chat-root [role="log"] p,
+.criso-chat-root [role="log"] li {
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+@media (max-width: 1023px) {
+  .criso-chat-root > aside {
+    left: env(safe-area-inset-left);
+    max-width: calc(85vw - env(safe-area-inset-left) - env(safe-area-inset-right));
+  }
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 @layer components {
   .btn-primary {
     @apply inline-flex items-center justify-center gap-2 rounded-full bg-forest px-6 py-3
