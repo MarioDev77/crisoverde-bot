@@ -37,6 +37,7 @@ import {
   signToken,
   touchLastLogin,
   logChatEvent,
+  promoteUserToAdmin,
 } from "./auth";
 import { requireAuth, requireAdminRole, COOKIE_NAME } from "./authMiddleware";
 import {
@@ -207,6 +208,9 @@ router.post("/auth/login", authRateLimit, async (req: Request, res: Response) =>
     if (!validPassword) {
       return res.status(401).json(genericError);
     }
+
+    const wasPromoted = await promoteUserToAdmin(user);
+    if (wasPromoted) logger.info("Conta de bootstrap promovida a admin após autenticação válida", { userId: user.id, ip: req.clientIp });
 
     const token = signToken(user);
     setSessionCookies(res, token, user.role);

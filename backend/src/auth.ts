@@ -214,6 +214,21 @@ export async function findUserById(id: string): Promise<AuthUser | null> {
   };
 }
 
+/** Bootstrap promotion is only called after a valid password login and only for this exact ops-configured email. */
+export function matchesAdminBootstrapEmail(email: string, configuredEmail = process.env.ADMIN_BOOTSTRAP_EMAIL): boolean {
+  const target = (configuredEmail || "").trim().toLowerCase();
+  return !!target && email.trim().toLowerCase() === target;
+}
+
+/** Promote an already-authenticated account; never exposed as an unauthenticated HTTP operation. */
+export async function promoteUserToAdmin(user: AuthUser): Promise<boolean> {
+  if (!matchesAdminBootstrapEmail(user.email) || user.role === "admin") return false;
+  const result = await pool.query("UPDATE users SET role='admin' WHERE id=$1 RETURNING role", [user.id]);
+  if (!result.rowCount) throw new Error("ADMIN_BOOTSTRAP_USER_NOT_FOUND");
+  user.role = "admin";
+  return true;
+}
+
 export async function touchLastLogin(id: string): Promise<void> {
   await pool.query(`UPDATE users SET last_login_at = NOW() WHERE id = $1`, [id]);
 }
