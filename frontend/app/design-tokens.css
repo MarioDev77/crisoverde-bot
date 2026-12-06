@@ -1,0 +1,66 @@
+:root {
+  --ds-bg: 255 255 255;
+  --ds-panel: 248 250 249;
+  --ds-surface: 255 255 255;
+  --ds-raised: 240 244 242;
+  --ds-soft: 234 247 238;
+  --ds-line: 229 231 235;
+  --ds-text: 23 23 23;
+  --ds-muted: 115 115 115;
+  --ds-faint: 140 145 142;
+  --ds-accent: 22 163 74;
+  --ds-link: 8 122 53;
+  --ds-primary: 8 122 53;
+  --ds-primary-hover: 6 98 42;
+  --ds-primary-fg: 255 255 255;
+  --ds-danger: 220 38 38;
+
+  --ds-radius-control: 0.75rem;
+  --ds-radius-card: 0.875rem;
+  --ds-radius-panel: 1rem;
+  --ds-radius-pill: 9999px;
+  --ds-space-1: 0.25rem;
+  --ds-space-2: 0.5rem;
+  --ds-space-3: 0.75rem;
+  --ds-space-4: 1rem;
+  --ds-space-5: 1.25rem;
+  --ds-space-6: 1.5rem;
+  --ds-shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -12px rgb(0 0 0 / 0.12);
+  --ds-shadow-modal: 0 24px 70px -24px rgb(0 0 0 / 0.42);
+  --ds-font-display: "Fraunces", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --ds-font-body: Inter, "Segoe UI", Arial, sans-serif;
+  --ds-font-mono: "IBM Plex Mono", "Cascadia Code", Consolas, monospace;
+  --ds-font-size-body: 1rem;
+  --ds-control-height: 2.75rem;
+  --ds-target-size: 2.75rem;
+
+  --ds-tok-kw: #7e22ce;
+  --ds-tok-str: #15803d;
+  --ds-tok-num: #b45309;
+  --ds-tok-com: #6b7280;
+  --ds-tok-fn: #1d4ed8;
+}
+
+.dark {
+  --ds-bg: 15 18 17;
+  --ds-panel: 20 24 22;
+  --ds-surface: 24 29 27;
+  --ds-raised: 32 39 36;
+  --ds-soft: 22 48 35;
+  --ds-line: 43 51 47;
+  --ds-text: 237 241 239;
+  --ds-muted: 154 163 158;
+  --ds-faint: 120 130 124;
+  --ds-accent: 34 197 94;
+  --ds-link: 74 222 128;
+  --ds-primary: 34 197 94;
+  --ds-primary-hover: 74 222 128;
+  --ds-primary-fg: 4 19 12;
+  --ds-danger: 248 113 113;
+
+  --ds-tok-kw: #c4b5fd;
+  --ds-tok-str: #86efac;
+  --ds-tok-num: #fcd34d;
+  --ds-tok-com: #8a948f;
+  --ds-tok-fn: #93c5fd;
+}

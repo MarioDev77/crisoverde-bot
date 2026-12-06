@@ -53,10 +53,10 @@ const config: Config = {
         mono: ["var(--font-mono)", "monospace"],
       },
       borderRadius: {
-        card: "14px",
+        card: "var(--ds-radius-card)",
       },
       boxShadow: {
-        card: "0 1px 2px rgba(21,32,24,0.04), 0 8px 24px -12px rgba(21,32,24,0.12)",
+        card: "var(--ds-shadow-card)",
       },
     },
   },

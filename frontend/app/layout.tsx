@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { AuthProvider } from "@/lib/auth-context";
+import "./design-tokens.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
