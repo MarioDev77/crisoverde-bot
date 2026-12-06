@@ -33,6 +33,8 @@ import { initSecurityDB } from "./security";
 import { initAuthDB } from "./auth";
 import { initKnowledgeDB } from "./knowledge/store";
 import { initWorkspaceDB } from "./workspace";
+import { requestBodyParser } from "./bodyParsers";
+import { cleanOldSecurityData } from "./security";
 import { checkModelAvailable, getGeminiConfig } from "./ai/gemini";
 import {
   ipExtractor,
@@ -43,8 +45,22 @@ import {
 const app = express();
 const PORT = parseInt(process.env.PORT || "3001", 10);
 
-// Necessário para funcionar corretamente atrás de proxy (Railway, Render, etc.)
-app.set("trust proxy", 1);
+process.on("unhandledRejection", (reason) => {
+  logger.error("Promise rejeitada sem tratamento", {
+    error: reason instanceof Error ? reason.message : String(reason),
+  });
+});
+
+process.on("uncaughtException", (error) => {
+  logger.error("Exceção não capturada; encerrando o processo para reinício seguro", {
+    name: error.name,
+    error: error.message,
+  });
+  process.exit(1);
+});
+
+// IP encaminhado só é confiável após validar o segredo compartilhado do BFF.
+app.set("trust proxy", false);
 
 if (!process.env.GEMINI_API_KEY) {
   logger.error("GEMINI_API_KEY não definida. Crie o arquivo .env com base no .env.example");
@@ -58,44 +74,34 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   process.exit(1);
 }
 
-const allowedOrigins = [
-  "http://localhost:5500",
-  "http://127.0.0.1:5500",
-  "http://localhost:3000",
-  "https://crisoverdedigital.vercel.app",
-  "https://crisoverde-bot-production.up.railway.app",
-  ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(",").map(o => o.trim()) : []),
-];
+const localOrigins = process.env.NODE_ENV === "development"
+  ? ["http://localhost:5500", "http://127.0.0.1:5500", "http://localhost:3000"]
+  : [];
+const configuredOrigins = (process.env.ALLOWED_ORIGINS || "").split(",").map((origin) => origin.trim()).filter(Boolean);
+const allowedOrigins = [...new Set([...localOrigins, ...configuredOrigins])];
 
-// Previews do Vercel têm URL com hash aleatório a cada deploy
-// (ex: crisoverde-qpyy5xwnt-mariodev77s-projects.vercel.app), então uma
-// lista fixa nunca dá conta. Esse regex libera qualquer preview do seu
-// time no Vercel (mariodev77s-projects), sem abrir pra domínios de terceiros.
-const VERCEL_PREVIEW_REGEX = /^https:\/\/[a-z0-9-]+-mariodev77s-projects\.vercel\.app$/;
+let allowedOriginRegex: RegExp | null = null;
+if (process.env.ALLOWED_ORIGIN_REGEX?.trim()) {
+  try {
+    allowedOriginRegex = new RegExp(process.env.ALLOWED_ORIGIN_REGEX.trim());
+  } catch (error) {
+    logger.error("ALLOWED_ORIGIN_REGEX inválido; origens fora da lista serão recusadas", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
 
 function isOriginAllowed(origin: string): boolean {
-  return allowedOrigins.includes(origin) || VERCEL_PREVIEW_REGEX.test(origin);
+  return allowedOrigins.includes(origin) || !!allowedOriginRegex?.test(origin);
 }
 
 // ─── Segurança HTTP (Helmet) ──────────────────────────────────────────────────
 
 app.use(helmet({
-  frameguard: false,
   contentSecurityPolicy: {
     directives: {
-      defaultSrc: ["'self'"],
-      scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-hashes'", "https://cdn.jsdelivr.net", "https://fonts.googleapis.com"],
-      scriptSrcAttr: ["'unsafe-inline'"],
-      styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://cdn.jsdelivr.net"],
-      fontSrc: ["'self'", "https://fonts.gstatic.com", "https://cdn.jsdelivr.net"],
-      imgSrc: ["'self'", "data:", "https:"],
-      connectSrc: ["'self'", "https://crisoverde-bot-production.up.railway.app", "https://cdn.jsdelivr.net"],
-      frameAncestors: [
-        "'self'",
-        "https://crisoverdedigital.vercel.app",
-        "http://localhost:5500",
-        "http://127.0.0.1:5500",
-      ],
+      defaultSrc: ["'none'"],
+      frameAncestors: ["'none'"],
     },
   },
   crossOriginEmbedderPolicy: false,
@@ -129,7 +135,7 @@ app.use(cors({
 }));
 
 app.use(cookieParser());
-app.use(express.json({ limit: "12mb" }));
+app.use(requestBodyParser);
 app.use(morgan("dev"));
 
 // ─── Middlewares de Segurança (ordem importa!) ────────────────────────────────
@@ -164,10 +170,34 @@ app.use((_req, res) => {
   res.status(404).json({ error: "Rota não encontrada." });
 });
 
+// Última barreira para erros encaminhados por handlers async e middlewares.
+app.use((error: unknown, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (res.headersSent) return next(error);
+  const rawStatus = typeof error === "object" && error !== null && "status" in error
+    ? Number((error as { status?: unknown }).status)
+    : 500;
+  const status = Number.isInteger(rawStatus) && rawStatus >= 400 && rawStatus < 500 ? rawStatus : 500;
+  const message = status === 413 ? "Requisição muito grande." : status === 400 ? "Requisição inválida." : "Erro interno.";
+  logger.error("Erro não tratado ao processar requisição", {
+    method: req.method,
+    path: req.path,
+    status,
+    error: error instanceof Error ? error.message : String(error),
+  });
+  return res.status(status).json({
+    error: message,
+    code: status === 500 ? "INTERNAL_ERROR" : status === 413 ? "PAYLOAD_TOO_LARGE" : "INVALID_REQUEST",
+  });
+});
+
 
 // ─── Inicialização do banco de dados ─────────────────────────────────────────
 
 async function bootstrap() {
+  if (process.env.NODE_ENV === "production" && !process.env.CHAT_DAILY_LIMIT_GLOBAL?.trim()) {
+    logger.warn("CHAT_DAILY_LIMIT_GLOBAL não está definido; o limite global de custo fica desativado");
+  }
+
   try {
     await initDB();
     logger.info("PostgreSQL: tabela memories pronta ✅");
@@ -177,6 +207,11 @@ async function bootstrap() {
 
   try {
     await initSecurityDB();
+    const cleanupSecurityLogs = () => {
+      void cleanOldSecurityData(30).catch((error) => logger.error("Falha na retenção diária dos logs de segurança", { error: String(error) }));
+    };
+    cleanupSecurityLogs();
+    setInterval(cleanupSecurityLogs, 24 * 60 * 60 * 1000).unref();
   } catch (err) {
     logger.error("Erro ao inicializar security tables: " + err);
     // Não mata o servidor — o injectionGuard tem fail-open

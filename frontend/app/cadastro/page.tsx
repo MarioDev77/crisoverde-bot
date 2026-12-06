@@ -40,7 +40,7 @@ export default function CadastroPage() {
     setBusy(true);
     try {
       await register(name, email, password);
-      router.push("/chat");
+      router.push("/verificar-email");
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Não foi possível criar a conta. Tente novamente.");
     } finally {

@@ -114,7 +114,8 @@ DATABASE_URL=postgresql://... npm run test:e2e   # sobe o servidor real + Gemini
 
 ### Riscos remanescentes
 
-- O limite por IP e o `rejectUnauthorized: false` do Postgres (exigido no Railway) continuam como estavam.
+- A conexão PostgreSQL valida certificados TLS por padrão. Configure `DB_SSL_CA` com o certificado CA PEM; `DB_SSL_INSECURE=true` é apenas uma exceção temporária e emite aviso no log.
+- Em produção, configure `NODE_ENV=production`, `ALLOWED_ORIGINS` com os domínios do frontend e, se necessário, `ALLOWED_ORIGIN_REGEX` restrito às previews próprias. `localhost` só é liberado em desenvolvimento.
 - A conversa só existe no navegador (some ao atualizar a página).
 - Filtros de dados sensíveis e de injeção são heurísticas: reduzem o risco, não o eliminam.
 - Nada foi testado contra a API real do Gemini (nem a qualidade das respostas): rode `npm run eval:live` com a sua chave.

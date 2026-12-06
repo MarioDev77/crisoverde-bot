@@ -8,15 +8,12 @@
  *  - idade deixou de ser coletada e de ir para o prompt;
  *  - funções para o usuário consultar, corrigir e apagar o que está guardado.
  */
-import { Pool } from "pg";
 import { UserMemory } from "./types";
+import { createPool } from "./db";
 
 // ─── Conexão com o PostgreSQL do Railway ─────────────────────────────────────
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false }, // obrigatório no Railway
-});
+const pool = createPool();
 
 export async function initDB(): Promise<void> {
   await pool.query(`

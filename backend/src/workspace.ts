@@ -469,10 +469,10 @@ export function createWorkspaceRouter(auth: (req: Request, res: Response, next: 
     }
   });
 
-  router.post("/actions/preview", async (req: Request, res: Response) => {
+  router.post("/actions/preview", advancedRateLimit({ max: 5, windowMinutes: 1, key: (req) => req.user?.id, code: "ACTION_RATE_LIMITED" }), async (req: Request, res: Response) => {
     const title = typeof req.body?.title === "string" ? req.body.title.trim() : "Relatório CRISO.AI";
     const content = typeof req.body?.content === "string" ? req.body.content : "";
-    if (!content.trim() || content.length > 60_000 || title.length > 140) return res.status(400).json({ error: "Título ou conteúdo inválido para prévia. O limite é 60.000 caracteres." });
+    if (!content.trim() || Buffer.byteLength(content, "utf8") > 200 * 1024 || title.length > 140) return res.status(400).json({ error: "Título ou conteúdo inválido para prévia. O limite é 200 KB." });
     try {
       const pdf = await generateDesignedReportPdf(title, content);
       await authPool.query("INSERT INTO action_runs(user_id,action,status) VALUES($1,'preview_researched_pdf','completed')", [req.user!.id]);
@@ -487,12 +487,12 @@ export function createWorkspaceRouter(auth: (req: Request, res: Response, next: 
     }
   });
 
-  router.post("/actions/export", async (req: Request, res: Response) => {
+  router.post("/actions/export", advancedRateLimit({ max: 5, windowMinutes: 1, key: (req) => req.user?.id, code: "ACTION_RATE_LIMITED" }), async (req: Request, res: Response) => {
     const format = req.body?.format;
     const content = req.body?.content;
     const requestedName = typeof req.body?.filename === "string" ? req.body.filename : "arquivo";
     const formats: ExportFormat[] = ["md", "txt", "csv", "json", "pdf", "docx", "xlsx", "pptx"];
-    if (!formats.includes(format) || typeof content !== "string" || !content.trim() || content.length > 1_000_000) return res.status(400).json({ error: "Formato ou conteúdo inválido. Limite de 1 MB." });
+    if (!formats.includes(format) || typeof content !== "string" || !content.trim() || Buffer.byteLength(content, "utf8") > 200 * 1024) return res.status(400).json({ error: "Formato ou conteúdo inválido. Limite de 200 KB." });
     if (format === "json") { try { JSON.parse(content); } catch { return res.status(400).json({ error: "O conteúdo não é um JSON válido." }); } }
     const basename = requestedName.replace(/[^\p{L}\p{N}._-]/gu, "_").replace(/^\.+|\.+$/g, "").replace(/\.(?:md|txt|csv|json|pdf|docx|xlsx|pptx)$/i, "").slice(0, 80) || "arquivo";
     try {

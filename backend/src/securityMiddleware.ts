@@ -8,6 +8,8 @@
  */
 
 import { Request, Response, NextFunction } from "express";
+import { timingSafeEqual } from "node:crypto";
+import { isIP } from "node:net";
 import { checkSecurity } from "./security";
 import { logger } from "./logger";
 
@@ -27,21 +29,25 @@ declare global {
 }
 
 // ─── 1. Extração do IP real ───────────────────────────────────────────────────
-// Funciona corretamente atrás de proxies como Railway, Vercel, Nginx e Cloudflare.
-// O `app.set("trust proxy", 1)` já está configurado no index.ts, o que faz
-// req.ip resolver para o X-Forwarded-For correto.
+// Só aceita o endereço encaminhado pelo BFF quando o segredo compartilhado confere.
+
+function hasValidBffSecret(provided: string | undefined, configured: string | undefined): boolean {
+  if (!provided || !configured) return false;
+  const a = Buffer.from(provided);
+  const b = Buffer.from(configured);
+  return a.length === b.length && a.length > 0 && timingSafeEqual(a, b);
+}
 
 export function ipExtractor(
   req: Request,
   _res: Response,
   next: NextFunction
 ): void {
-  // req.ip já considera "trust proxy" configurado no Express
-  const rawIp =
-    req.ip ||
-    (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() ||
-    req.socket.remoteAddress ||
-    "unknown";
+  const forwardedHeader = req.headers["x-forwarded-for"];
+  const forwarded = typeof forwardedHeader === "string" ? forwardedHeader.split(",")[0]?.trim() : undefined;
+  const trustedForwarded = hasValidBffSecret(req.headers["x-bff-secret"] as string | undefined, process.env.BFF_SHARED_SECRET)
+    && forwarded && isIP(forwarded);
+  const rawIp = trustedForwarded ? forwarded : req.socket.remoteAddress || "unknown";
 
   // Normaliza IPv6 loopback (::1 → 127.0.0.1)
   req.clientIp = rawIp === "::1" ? "127.0.0.1" : rawIp.replace(/^::ffff:/, "");
@@ -172,9 +178,32 @@ export function injectionGuard(
   }
 
   const ip = req.clientIp;
+  const userId = req.user?.id;
+  if (!userId) {
+    logger.error("[SECURITY] injectionGuard sem usuário autenticado; recusando análise de chat");
+    res.status(401).json({ error: "Não autenticado.", code: "UNAUTHENTICATED" });
+    return;
+  }
+
+  const textParts: string[] = [message];
+  const attachments: unknown = req.body?.attachments;
+  let remainingChars = 500_000;
+  if (Array.isArray(attachments)) {
+    for (const file of attachments) {
+      if (remainingChars <= 0 || !file || typeof file.data !== "string") continue;
+      const mime = typeof file.mimeType === "string" ? file.mimeType.toLowerCase() : "";
+      const name = typeof file.name === "string" ? file.name : "";
+      const isText = mime.startsWith("text/") || ["application/json", "application/xml"].includes(mime)
+        || /\.(txt|md|csv|json|xml|js|jsx|ts|tsx|py|html|css|sql|log|yaml|yml)$/i.test(name);
+      if (!isText) continue;
+      const encoded = file.data.slice(0, Math.ceil(Math.min(remainingChars, 120_000) * 4 / 3));
+      const content = Buffer.from(encoded, "base64").toString("utf8").slice(0, Math.min(remainingChars, 120_000));
+      if (content) { textParts.push(content); remainingChars -= content.length; }
+    }
+  }
 
   // Execução assíncrona encapsulada (middleware Express não aceita async direto)
-  checkSecurity(ip, message)
+  checkSecurity(userId, ip, textParts.join("\n"))
     .then((result) => {
       // Anexa os dados de segurança ao request para uso nos handlers
       req.riskScore = result.riskScore;

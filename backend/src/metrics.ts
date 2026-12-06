@@ -5,12 +5,9 @@
  * string do usuário entra em SQL aqui.
  */
 
-import { Pool } from "pg";
+import { createPool } from "./db";
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
-});
+const pool = createPool();
 
 export interface SeriesPoint {
   bucket: string; // ISO date do início do período (dia, semana ou mês)

@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
-import { verifyToken, findUserById, AuthUser } from "./auth";
+import { verifyToken, findUserById, AuthUser, isTokenVersionCurrent } from "./auth";
+import { logger } from "./logger";
 
 declare global {
   namespace Express {
@@ -46,13 +47,36 @@ export async function requireAuth(
     return;
   }
 
-  const user = await findUserById(payload.sub);
+  let user: AuthUser | null;
+  try {
+    user = await findUserById(payload.sub);
+  } catch (error) {
+    logger.error("Falha ao consultar usuário durante a autenticação", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    res.status(503).json({ error: "Não foi possível validar sua sessão agora.", code: "AUTH_UNAVAILABLE" });
+    return;
+  }
   if (!user) {
     res.status(401).json({ error: "Usuário não encontrado.", code: "USER_NOT_FOUND" });
     return;
   }
 
+  if (!isTokenVersionCurrent(payload.tv, user.tokenVersion)) {
+    res.status(401).json({ error: "Sessão revogada. Entre novamente.", code: "SESSION_REVOKED" });
+    return;
+  }
+
   req.user = user;
+  next();
+}
+
+/** Impede uso do chat antes da confirmação do endereço de e-mail. */
+export function requireVerifiedEmail(req: Request, res: Response, next: NextFunction): void {
+  if (!req.user?.emailVerified) {
+    res.status(403).json({ error: "Confirme seu e-mail para usar o chat.", code: "EMAIL_NOT_VERIFIED" });
+    return;
+  }
   next();
 }
 

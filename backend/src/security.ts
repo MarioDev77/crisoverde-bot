@@ -3,21 +3,18 @@
  *
  * Responsabilidades:
  *  - Detectar tentativas de prompt injection
- *  - Atribuir pontuação de risco por IP
+ *  - Atribuir pontuação de risco por conta autenticada e registrar IP para auditoria
  *  - Bloquear temporariamente IPs com muitas tentativas suspeitas
  *  - Persistir dados de segurança no PostgreSQL (sem Redis)
  *  - Liberar bloqueios automaticamente após o tempo expirar
  */
 
-import { Pool } from "pg";
 import { logger } from "./logger";
+import { createPool } from "./db";
 
 // ─── Conexão com o banco (reutiliza a mesma DATABASE_URL) ────────────────────
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false },
-});
+const pool = createPool();
 
 // ─── Constantes de configuração ──────────────────────────────────────────────
 
@@ -304,6 +301,20 @@ export async function initSecurityDB(): Promise<void> {
     )
   `);
 
+  // O score de injection é isolado por conta, para que pessoas no mesmo IP
+  // (escola, rede móvel ou CGNAT) não bloqueiem umas às outras.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS security_users (
+      user_id          TEXT          PRIMARY KEY,
+      risk_score       INTEGER       NOT NULL DEFAULT 0,
+      suspicious_count INTEGER       NOT NULL DEFAULT 0,
+      block_count      INTEGER       NOT NULL DEFAULT 0,
+      blocked_until    TIMESTAMPTZ   NULL,
+      last_attempt_at  TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+      updated_at       TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+    )
+  `);
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS security_logs (
       id          SERIAL        PRIMARY KEY,
@@ -319,6 +330,8 @@ export async function initSecurityDB(): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_security_logs_ip
     ON security_logs (ip, created_at DESC)
   `);
+  // Remove trechos de mensagem que versões antigas gravavam nos detalhes.
+  await pool.query(`UPDATE security_logs SET details=details-'messageSnippet' WHERE details ? 'messageSnippet'`);
 
   logger.info("SecurityDB: tabelas security_ips e security_logs prontas ✅");
 }
@@ -411,6 +424,34 @@ async function saveIpRecord(record: IpSecurityRecord): Promise<void> {
   );
 }
 
+interface UserSecurityRecord {
+  userId: string;
+  riskScore: number;
+  suspiciousCount: number;
+  blockCount: number;
+  blockedUntil: Date | null;
+}
+
+async function getOrCreateUserRecord(userId: string): Promise<UserSecurityRecord> {
+  const result = await pool.query("SELECT * FROM security_users WHERE user_id=$1", [userId]);
+  if (result.rows[0]) {
+    const row = result.rows[0];
+    return { userId, riskScore: row.risk_score, suspiciousCount: row.suspicious_count,
+      blockCount: row.block_count, blockedUntil: row.blocked_until ? new Date(row.blocked_until) : null };
+  }
+  await pool.query("INSERT INTO security_users(user_id) VALUES($1) ON CONFLICT DO NOTHING", [userId]);
+  return { userId, riskScore: 0, suspiciousCount: 0, blockCount: 0, blockedUntil: null };
+}
+
+async function saveUserRecord(record: UserSecurityRecord): Promise<void> {
+  await pool.query(`INSERT INTO security_users
+    (user_id,risk_score,suspicious_count,block_count,blocked_until,last_attempt_at,updated_at)
+    VALUES($1,$2,$3,$4,$5,NOW(),NOW())
+    ON CONFLICT(user_id) DO UPDATE SET risk_score=$2,suspicious_count=$3,block_count=$4,
+      blocked_until=$5,last_attempt_at=NOW(),updated_at=NOW()`,
+  [record.userId, record.riskScore, record.suspiciousCount, record.blockCount, record.blockedUntil]);
+}
+
 // ─── Calcula duração do bloqueio progressivo ─────────────────────────────────
 
 function calcBlockDuration(blockCount: number): number {
@@ -449,16 +490,18 @@ export function analyzeMessage(message: string): {
 // ─── Verificação principal de segurança ──────────────────────────────────────
 
 export async function checkSecurity(
+  userId: string,
   ip: string,
   message: string
 ): Promise<SecurityCheckResult> {
-  // 1. Carrega (ou cria) o registro do IP
-  const record = await getOrCreateIpRecord(ip);
+  // O bloqueio é por usuário; o IP permanece apenas como dado de auditoria.
+  const record = await getOrCreateUserRecord(userId);
 
   // 2. Verifica se IP está bloqueado (e se o bloqueio ainda está vigente)
   if (record.blockedUntil && new Date() < record.blockedUntil) {
     await logSecurityEvent(ip, "REQUEST_BLOCKED", {
-      reason: "IP temporariamente bloqueado",
+      userId,
+      reason: "Usuário temporariamente bloqueado",
       blockedUntil: record.blockedUntil.toISOString(),
       riskScore: record.riskScore,
     });
@@ -467,7 +510,7 @@ export async function checkSecurity(
       allowed: false,
       riskScore: record.riskScore,
       detectedPatterns: [],
-      blockReason: "IP temporariamente bloqueado por atividade suspeita.",
+      blockReason: "Conta temporariamente bloqueada por atividade suspeita.",
       blockedUntil: record.blockedUntil,
     };
   }
@@ -478,7 +521,8 @@ export async function checkSecurity(
     // Decai o riskScore pela metade ao desbloquear (segunda chance)
     record.riskScore = Math.floor(record.riskScore / 2);
 
-    await logSecurityEvent(ip, "IP_UNBLOCKED", {
+    await logSecurityEvent(ip, "USER_UNBLOCKED", {
+      userId,
       reason: "Bloqueio expirado automaticamente",
       newRiskScore: record.riskScore,
     });
@@ -494,11 +538,11 @@ export async function checkSecurity(
     record.suspiciousCount += 1;
 
     await logSecurityEvent(ip, "SUSPICIOUS_MESSAGE", {
+      userId,
       patterns,
       riskPoints,
       totalRiskScore: record.riskScore,
       suspiciousCount: record.suspiciousCount,
-      messageSnippet: message.slice(0, 120), // só os primeiros 120 chars
     });
   } else {
     // Decai o riskScore lentamente para mensagens legítimas
@@ -520,15 +564,16 @@ export async function checkSecurity(
     record.suspiciousCount = 0; // reseta contador para o próximo ciclo
     record.riskScore = Math.floor(record.riskScore * 0.6); // mantém 60% do score
 
-    await logSecurityEvent(ip, "IP_BLOCKED", {
-      reason: "Limite de atividade suspeita atingido",
+    await logSecurityEvent(ip, "USER_BLOCKED", {
+      userId,
+      reason: "Limite de atividade suspeita atingido para a conta",
       durationMinutes,
       blockCount: record.blockCount,
       blockedUntil: record.blockedUntil.toISOString(),
       riskScore: record.riskScore,
     });
 
-    await saveIpRecord(record);
+    await saveUserRecord(record);
 
     return {
       allowed: false,
@@ -540,7 +585,7 @@ export async function checkSecurity(
   }
 
   // 6. Persiste o estado atualizado
-  await saveIpRecord(record);
+  await saveUserRecord(record);
 
   // 7. Libera — mesmo mensagens com suspeita leve passam (proteção gradual)
   return {
@@ -598,11 +643,11 @@ export async function getSecurityLogs(
   }));
 }
 
-/** Remove logs e registro de IPs antigos (chame periodicamente via rota admin) */
-export async function cleanOldSecurityData(days: number = 7): Promise<number> {
+/** Apaga logs de segurança após o prazo de retenção e limpa IPs sem atividade recente. */
+export async function cleanOldSecurityData(days: number = 30): Promise<number> {
   // Intervalo parametrizado (em vez de interpolar a string) — evita que
   // qualquer mudança futura na origem de `days` vire um vetor de SQL injection.
-  const safeDays = Number.isFinite(days) && days > 0 ? Math.floor(days) : 7;
+  const safeDays = Number.isFinite(days) && days > 0 ? Math.floor(days) : 30;
 
   const res = await pool.query(
     `DELETE FROM security_logs

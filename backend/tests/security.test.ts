@@ -15,6 +15,7 @@ function t(name: string, fn: () => void) {
 async function main() {
   const { signReply, filterTrustedHistory } = await import("../src/historyAuth");
   const { sanitizeHistory } = await import("../src/ai/context");
+  const { ipExtractor } = await import("../src/securityMiddleware");
 
   t("assinatura é determinística e depende do usuário e do texto", () => {
     assert.strictEqual(signReply("u1", "oi"), signReply("u1", "oi"));
@@ -58,6 +59,19 @@ async function main() {
     const ctx = sanitizeHistory(filterTrustedHistory(forged, "u1"));
     assert.strictEqual(ctx.length, 1);
     assert.ok(!JSON.stringify(ctx).includes("FORJADO"));
+  });
+
+  t("ipExtractor só confia no X-Forwarded-For com segredo válido do BFF", () => {
+    process.env.BFF_SHARED_SECRET = "segredo-de-teste";
+    const extract = (headers: Record<string, string>) => {
+      const req = { headers, socket: { remoteAddress: "10.0.0.8" } } as any;
+      ipExtractor(req, {} as any, () => {});
+      return req.clientIp;
+    };
+    assert.strictEqual(extract({ "x-forwarded-for": "203.0.113.7", "x-bff-secret": "segredo-de-teste" }), "203.0.113.7");
+    assert.strictEqual(extract({ "x-forwarded-for": "203.0.113.7" }), "10.0.0.8");
+    assert.strictEqual(extract({ "x-forwarded-for": "203.0.113.7", "x-bff-secret": "incorreto" }), "10.0.0.8");
+    delete process.env.BFF_SHARED_SECRET;
   });
 
   const failed = results.filter((r) => !r.pass);

@@ -6,7 +6,7 @@ import { createMemoryRouter } from "./memoryRoutes";
 import { createKnowledgeRouter } from "./knowledge/routes";
 import { createEducationRouter } from "./education/routes";
 import { createWorkspaceRouter, getRelevantUserMemories, isAutomaticMemoryEnabled } from "./workspace";
-import { checkChatQuota } from "./usageLimit";
+import { reserveChatQuota, releaseChatQuotaReservation } from "./usageLimit";
 import { filterTrustedHistory, signReply } from "./historyAuth";
 import { isSearchProviderConfigured } from "./search";
 import { ChatMessage, ChatModeId, ChatRequest, ChatResponse, ErrorResponse, SecurityStatus } from "./types";
@@ -37,9 +37,22 @@ import {
   signToken,
   touchLastLogin,
   logChatEvent,
+  finalizeChatEvent,
   promoteUserToAdmin,
+  verifyLoginPassword,
+  loginEmailRetryAfter,
+  recordFailedLogin,
+  clearFailedLogin,
+  createAuthActionToken,
+  consumeAuthActionToken,
+  markEmailVerified,
+  incrementTokenVersion,
+  updatePasswordAndRevokeSessions,
+  deleteUserAccount,
 } from "./auth";
-import { requireAuth, requireAdminRole, COOKIE_NAME } from "./authMiddleware";
+import { requireAuth, requireVerifiedEmail, requireAdminRole, COOKIE_NAME } from "./authMiddleware";
+import { sendMail } from "./mail";
+import { asyncHandler } from "./asyncHandler";
 import {
   getOverview,
   getNewUsersSeries,
@@ -50,6 +63,19 @@ import {
 } from "./metrics";
 
 const router = Router();
+
+async function sendAuthMessage(to: string, subject: string, text: string): Promise<void> {
+  try { await sendMail({ to, subject, text }); }
+  catch { logger.error("Falha no envio de e-mail de autenticação; a resposta permanece genérica"); }
+}
+
+function hasExpectedAttachmentSignature(mime: string, bytes: Buffer): boolean {
+  if (mime === "image/png") return bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (mime === "image/jpeg") return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  if (mime === "image/webp") return bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
+  if (mime === "application/pdf") return bytes.length >= 5 && bytes.toString("ascii", 0, 5) === "%PDF-";
+  return true;
+}
 
 /** Registra uma categoria grossa para métricas; nunca guarda a pergunta original. */
 function classifyChatTopic(text: string): string {
@@ -67,12 +93,12 @@ function classifyChatTopic(text: string): string {
 
 // ─── Cookies de sessão ─────────────────────────────────────────────────────────
 
-const isProd = process.env.NODE_ENV === "production";
+const secureCookies = process.env.NODE_ENV !== "development";
 
 function setSessionCookies(res: Response, token: string, role: string): void {
   const commonOpts = {
-    maxAge: 7 * 24 * 60 * 60 * 1000, // 7 dias — mesmo prazo do JWT
-    secure: isProd,
+    maxAge: 2 * 60 * 60 * 1000, // 2 horas — mesmo prazo do JWT
+    secure: secureCookies,
     // O navegador fala com o BFF same-origin; cookies cross-site não são necessários.
     sameSite: "lax" as const,
     path: "/",
@@ -88,8 +114,8 @@ function setSessionCookies(res: Response, token: string, role: string): void {
 }
 
 function clearSessionCookies(res: Response): void {
-  res.clearCookie(COOKIE_NAME, { path: "/" });
-  res.clearCookie("cv_role", { path: "/" });
+  res.clearCookie(COOKIE_NAME, { path: "/", secure: secureCookies, sameSite: "lax" });
+  res.clearCookie("cv_role", { path: "/", secure: secureCookies, sameSite: "lax" });
 }
 
 // ─── Rate limit dedicado para rotas de autenticação ──────────────────────────
@@ -163,22 +189,21 @@ router.post("/auth/register", authRateLimit, async (req: Request, res: Response)
   try {
     const existing = await findUserByEmail(email);
     if (existing) {
-      // Mensagem genérica — não confirma nem nega qual campo já existe além do e-mail
-      // (evita enumeração de contas, mas aqui é aceitável informar já que é o próprio
-      // fluxo de cadastro pedindo pra tentar login).
-      return res.status(409).json({ error: "Já existe uma conta com esse e-mail.", code: "EMAIL_TAKEN" });
+      // Mantém custo de senha semelhante ao caminho de criação para reduzir enumeração por tempo.
+      await verifyLoginPassword(password, null);
+      return res.status(202).json({ message: "Se os dados puderem ser usados, enviaremos as próximas instruções por e-mail." });
     }
 
     const user = await createUser(name, email, password);
-    const token = signToken(user);
-    setSessionCookies(res, token, user.role);
-
+    const verifyToken = await createAuthActionToken(user.id, "verify_email");
+    const frontendUrl = (process.env.FRONTEND_URL || "https://crisoverde-bot.vercel.app").replace(/\/$/, "");
+    await sendAuthMessage(user.email, "Confirme seu e-mail na CRISO.AI", `Para confirmar seu e-mail, acesse: ${frontendUrl}/verificar-email?token=${encodeURIComponent(verifyToken)}. O link expira em 30 minutos.`);
     logger.info("Novo usuário cadastrado", { userId: user.id, ip: req.clientIp });
-
-    return res.status(201).json({
-      user: { id: user.id, name: user.name, email: user.email, role: user.role },
-    });
+    return res.status(202).json({ message: "Se os dados puderem ser usados, enviaremos as próximas instruções por e-mail." });
   } catch (err) {
+    if (typeof err === "object" && err !== null && "code" in err && (err as { code?: string }).code === "23505") {
+      return res.status(202).json({ message: "Se os dados puderem ser usados, enviaremos as próximas instruções por e-mail." });
+    }
     logger.error("Erro ao cadastrar usuário", { err: String(err) });
     return res.status(500).json({ error: "Erro interno ao criar conta.", code: "INTERNAL_ERROR" });
   }
@@ -189,8 +214,14 @@ router.post("/auth/register", authRateLimit, async (req: Request, res: Response)
 router.post("/auth/login", authRateLimit, async (req: Request, res: Response) => {
   const { email, password } = req.body ?? {};
 
-  if (typeof email !== "string" || typeof password !== "string" || !email || !password) {
+  if (typeof email !== "string" || typeof password !== "string" || !email || !password || email.length > 254 || password.length > 128) {
     return res.status(400).json({ error: "E-mail e senha são obrigatórios.", code: "MISSING_FIELDS" });
+  }
+
+  const retryAfterSeconds = loginEmailRetryAfter(email);
+  if (retryAfterSeconds > 0) {
+    res.setHeader("Retry-After", String(retryAfterSeconds));
+    return res.status(429).json({ error: "Muitas tentativas para este e-mail. Aguarde 15 minutos.", code: "LOGIN_EMAIL_RATE_LIMITED", retryAfterSeconds });
   }
 
   try {
@@ -200,14 +231,13 @@ router.post("/auth/login", authRateLimit, async (req: Request, res: Response) =>
     // enumeração de contas via diferença de resposta.
     const genericError = { error: "E-mail ou senha inválidos.", code: "INVALID_CREDENTIALS" };
 
-    if (!user) {
+    const validPassword = await verifyLoginPassword(password, user);
+    if (!validPassword || !user) {
+      recordFailedLogin(email);
       return res.status(401).json(genericError);
     }
 
-    const validPassword = await verifyPassword(password, user.passwordHash);
-    if (!validPassword) {
-      return res.status(401).json(genericError);
-    }
+    clearFailedLogin(email);
 
     const wasPromoted = await promoteUserToAdmin(user);
     if (wasPromoted) logger.info("Conta de bootstrap promovida a admin após autenticação válida", { userId: user.id, ip: req.clientIp });
@@ -219,7 +249,7 @@ router.post("/auth/login", authRateLimit, async (req: Request, res: Response) =>
     logger.info("Login realizado", { userId: user.id, ip: req.clientIp });
 
     return res.status(200).json({
-      user: { id: user.id, name: user.name, email: user.email, role: user.role },
+      user: { id: user.id, name: user.name, email: user.email, role: user.role, emailVerified: user.emailVerified },
     });
   } catch (err) {
     logger.error("Erro ao fazer login", { err: String(err) });
@@ -229,17 +259,81 @@ router.post("/auth/login", authRateLimit, async (req: Request, res: Response) =>
 
 // ─── POST /auth/logout ─────────────────────────────────────────────────────────
 
-router.post("/auth/logout", (_req: Request, res: Response) => {
+router.post("/auth/logout", requireAuth, asyncHandler(async (req: Request, res: Response) => {
+  await incrementTokenVersion(req.user!.id);
   clearSessionCookies(res);
   return res.status(200).json({ message: "Sessão encerrada." });
-});
+}));
+
+router.post("/auth/verify-email", asyncHandler(async (req: Request, res: Response) => {
+  const token = req.body?.token;
+  if (typeof token !== "string" || token.length < 32 || token.length > 200) return res.status(400).json({ error: "Link de confirmação inválido ou expirado." });
+  const userId = await consumeAuthActionToken(token, "verify_email");
+  if (!userId) return res.status(400).json({ error: "Link de confirmação inválido ou expirado." });
+  await markEmailVerified(userId);
+  return res.status(200).json({ message: "E-mail confirmado. Você já pode conversar com a CRISO.AI." });
+}));
+
+router.post("/auth/verification-email", requireAuth, asyncHandler(async (req: Request, res: Response) => {
+  const user = req.user!;
+  if (user.emailVerified) return res.status(200).json({ message: "Seu e-mail já está confirmado." });
+  const token = await createAuthActionToken(user.id, "verify_email");
+  const frontendUrl = (process.env.FRONTEND_URL || "https://crisoverde-bot.vercel.app").replace(/\/$/, "");
+  await sendAuthMessage(user.email, "Confirme seu e-mail na CRISO.AI", `Acesse ${frontendUrl}/verificar-email?token=${encodeURIComponent(token)}. O link expira em 30 minutos.`);
+  return res.status(202).json({ message: "Se o envio estiver configurado, você receberá um novo link em breve." });
+}));
+
+router.post("/auth/password-reset", authRateLimit, asyncHandler(async (req: Request, res: Response) => {
+  const email = req.body?.email;
+  if (typeof email !== "string" || email.length > 254) return res.status(400).json({ error: "Informe um e-mail válido." });
+  const user = await findUserByEmail(email);
+  if (user) {
+    const token = await createAuthActionToken(user.id, "reset_password");
+    const frontendUrl = (process.env.FRONTEND_URL || "https://crisoverde-bot.vercel.app").replace(/\/$/, "");
+    await sendAuthMessage(user.email, "Redefina sua senha da CRISO.AI", `Acesse ${frontendUrl}/redefinir-senha?token=${encodeURIComponent(token)}. O link expira em 30 minutos.`);
+  }
+  return res.status(202).json({ message: "Se existir uma conta com esse e-mail, enviaremos as instruções de recuperação." });
+}));
+
+router.post("/auth/password-reset/confirm", asyncHandler(async (req: Request, res: Response) => {
+  const { token, password } = req.body ?? {};
+  if (typeof token !== "string" || token.length < 32 || token.length > 200 || typeof password !== "string" || password.length < 8 || password.length > 128 || !/[a-zA-Z]/.test(password) || !/[0-9]/.test(password)) {
+    return res.status(400).json({ error: "Link inválido ou senha fora dos requisitos." });
+  }
+  const userId = await consumeAuthActionToken(token, "reset_password");
+  if (!userId) return res.status(400).json({ error: "Link inválido ou expirado." });
+  await updatePasswordAndRevokeSessions(userId, password);
+  return res.status(200).json({ message: "Senha redefinida. Entre novamente com a nova senha." });
+}));
+
+router.post("/auth/change-password", requireAuth, asyncHandler(async (req: Request, res: Response) => {
+  const { currentPassword, newPassword } = req.body ?? {};
+  if (typeof currentPassword !== "string" || typeof newPassword !== "string" || newPassword.length < 8 || newPassword.length > 128 || !/[a-zA-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+    return res.status(400).json({ error: "Informe a senha atual e uma nova senha válida (8–128 caracteres, letras e números)." });
+  }
+  const account = await findUserByEmail(req.user!.email);
+  if (!account || !await verifyPassword(currentPassword, account.passwordHash)) return res.status(401).json({ error: "Senha atual inválida." });
+  await updatePasswordAndRevokeSessions(req.user!.id, newPassword);
+  clearSessionCookies(res);
+  return res.status(200).json({ message: "Senha alterada. Entre novamente." });
+}));
+
+router.delete("/me/account", requireAuth, asyncHandler(async (req: Request, res: Response) => {
+  const password = req.body?.password;
+  if (typeof password !== "string") return res.status(400).json({ error: "Confirme sua senha atual para excluir a conta." });
+  const account = await findUserByEmail(req.user!.email);
+  if (!account || !await verifyPassword(password, account.passwordHash)) return res.status(401).json({ error: "Senha atual inválida." });
+  await deleteUserAccount(req.user!.id);
+  clearSessionCookies(res);
+  return res.status(200).json({ message: "Conta e dados associados foram excluídos." });
+}));
 
 // ─── GET /auth/me ──────────────────────────────────────────────────────────────
 
 router.get("/auth/me", requireAuth, (req: Request, res: Response) => {
   const user = req.user!;
   return res.status(200).json({
-    user: { id: user.id, name: user.name, email: user.email, role: user.role },
+    user: { id: user.id, name: user.name, email: user.email, role: user.role, emailVerified: user.emailVerified },
   });
 });
 
@@ -250,7 +344,7 @@ router.get("/auth/me", requireAuth, (req: Request, res: Response) => {
 // pessoa apenas adivinhando ou reaproveitando um sessionId.
 // injectionGuard roda depois, olhando o conteúdo da mensagem.
 
-router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req: Request, res: Response) => {
+router.post("/chat", requireAuth, requireVerifiedEmail, chatUserRateLimit, injectionGuard, async (req: Request, res: Response) => {
   const { message, history = [], conversationId, attachments = [], mode = "auto" } = req.body as ChatRequest;
   const sid = req.user!.id;
 
@@ -275,24 +369,6 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
     return res.status(400).json({ error: "O histórico enviado é inválido.", code: "INVALID_HISTORY" });
   }
 
-  // Limite diário de uso (custo): por usuário e, opcionalmente, global.
-  const quota = await checkChatQuota(sid, req.user!.role);
-  if (!quota.allowed) {
-    const retryAfterSeconds = quota.retryAfterSeconds ?? 3600;
-    logger.warn("Limite diário de mensagens atingido", { userId: sid, reason: quota.reason, used: quota.used, limit: quota.limit });
-    const err: ErrorResponse = {
-      error:
-        quota.reason === "global"
-          ? "A CRISO.AI atingiu o limite de uso de hoje 🌿 Volte mais tarde."
-          : `Você chegou ao limite de ${quota.limit} mensagens por dia 🌿 Volte mais tarde para continuar.`,
-      code: "DAILY_LIMIT",
-      timestamp: new Date().toISOString(),
-      retryAfterSeconds,
-    };
-    res.set("Retry-After", String(retryAfterSeconds));
-    return res.status(429).json(err);
-  }
-
   const cleanMessage = sanitize(message);
 
   // Anexos em base64: limite agregado de 8 MiB, MIME permitido e nome normalizado.
@@ -314,6 +390,9 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
     if (attachmentBytes > 8 * 1024 * 1024) return res.status(413).json({ error: "Os anexos juntos ultrapassam 8 MB.", code: "ATTACHMENTS_TOO_LARGE" });
     const safeName = file.name.replace(/[\\/\r\n]/g, "_").slice(0, 120);
     if (mime.startsWith("image/") || mime === "application/pdf") {
+      if (!hasExpectedAttachmentSignature(mime, bytes)) {
+        return res.status(415).json({ error: `O conteúdo do anexo não corresponde ao formato declarado: ${safeName}`, code: "INVALID_ATTACHMENT_SIGNATURE" });
+      }
       attachmentParts.push({ inlineData: { mimeType: mime, data: bytes.toString("base64") } });
       attachmentText += `\n[Anexo enviado: ${safeName}]`;
     } else {
@@ -321,6 +400,24 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
       attachmentText += `\n\n--- CONTEÚDO DO ARQUIVO ${safeName} ---\n${textContent}\n--- FIM DO ARQUIVO ---`;
     }
   }
+
+  // Reserva atomicamente antes de chamar a IA. A validação de anexos ocorre antes
+  // para que requisições inválidas não ocupem a cota.
+  const quota = await reserveChatQuota(sid, req.user!.role);
+  if (!quota.allowed) {
+    const retryAfterSeconds = quota.retryAfterSeconds ?? 3600;
+    logger.warn("Limite diário de mensagens atingido", { userId: sid, reason: quota.reason, used: quota.used, limit: quota.limit });
+    const err: ErrorResponse = {
+      error: quota.reason === "global"
+        ? "A CRISO.AI atingiu o limite de uso de hoje 🌿 Volte mais tarde."
+        : `Você chegou ao limite de ${quota.limit} mensagens por dia 🌿 Volte mais tarde para continuar.`,
+      code: "DAILY_LIMIT", timestamp: new Date().toISOString(), retryAfterSeconds,
+    };
+    res.set("Retry-After", String(retryAfterSeconds));
+    return res.status(429).json(err);
+  }
+  let reservationId = quota.reservationId ?? null;
+
   const safeMode: ChatModeId = isChatMode(mode) ? mode : "auto";
   const promptMessage = `${MODE_INSTRUCTIONS[safeMode]}\n${cleanMessage}${attachmentText}`.trim();
   const fastGreeting = safeMode === "auto" && history.length === 0 && attachments.length === 0 && isSimpleGreeting(cleanMessage);
@@ -361,7 +458,8 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
     const relevantMemories = fastGreeting || suspicious ? "" : await getRelevantUserMemories(sid, cleanMessage);
 
     // Só turnos "assistant" assinados por este servidor para ESTE usuário entram no contexto.
-    const trustedHistory = filterTrustedHistory(history, sid) as ChatMessage[];
+    const boundedHistory = Array.isArray(history) ? history.slice(-40) : [];
+    const trustedHistory = filterTrustedHistory(boundedHistory, sid) as ChatMessage[];
     const tAi = Date.now();
     const { reply, sources, meta } = await getReply(promptMessage, trustedHistory, updatedMemory, attachmentParts, {
       // A busca usa só o que a pessoa escreveu (nunca a instrução do modo nem o texto de anexos).
@@ -380,8 +478,7 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
     });
     const aiMs = Date.now() - tAi;
 
-    // A mensagem só entra na cota diária depois que a IA respondeu: falhas do provedor
-    // (429/503) e cliques em "Tentar de novo" não gastam as mensagens do dia da pessoa.
+    // A reserva passa a ser um evento concluído com métricas da chamada.
     let savedConversationId: string | undefined;
     const tPersist = Date.now();
     try {
@@ -392,12 +489,18 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
     }
     const persistMs = Date.now() - tPersist;
     const requestLatencyMs = Date.now() - tStart;
-    void logChatEvent(sid, {
+    const usageEvent = {
       ...meta?.usage, model: meta?.model, provider: meta?.provider, costUsd: meta?.costUsd, latencyMs: meta?.latencyMs,
       requestLatencyMs, searchLatencyMs: meta?.searchLatencyMs, knowledgeLatencyMs: meta?.knowledgeLatencyMs,
       firstTokenLatencyMs: meta?.firstTokenLatencyMs, promptPrepLatencyMs: meta?.promptPrepLatencyMs,
       attempts: meta?.attempts, topic: classifyChatTopic(cleanMessage),
-    });
+    };
+    if (reservationId !== null) {
+      await finalizeChatEvent(reservationId, sid, usageEvent);
+      reservationId = null;
+    } else {
+      void logChatEvent(sid, usageEvent);
+    }
 
     const response: ChatResponse = {
       reply,
@@ -429,6 +532,10 @@ router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req:
     }
     return res.status(200).json(response);
   } catch (error: unknown) {
+    if (reservationId !== null) {
+      await releaseChatQuotaReservation(reservationId, sid);
+      reservationId = null;
+    }
     if (streamAbort.signal.aborted) return;
     if (streamStarted) {
       const failure = publicAIError(error);
@@ -541,27 +648,27 @@ router.use(createWorkspaceRouter(requireAuth));
 
 // ─── Rotas administrativas de memória ────────────────────────────────────────
 
-router.delete("/memory/:sessionId", requireAdmin, async (req: Request, res: Response) => {
+router.delete("/memory/:sessionId", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
   const { sessionId } = req.params;
   await clearMemory(sessionId);
   logger.info("Memória apagada", { sessionId });
   return res.status(200).json({ message: "Memória apagada com sucesso.", sessionId });
-});
+}));
 
-router.get("/memory/:sessionId", requireAdmin, async (req: Request, res: Response) => {
+router.get("/memory/:sessionId", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
   const { sessionId } = req.params;
   const memory = await getMemory(sessionId);
   return res.status(200).json({ sessionId, memory });
-});
+}));
 
-router.delete("/memory", requireAdmin, async (_req: Request, res: Response) => {
+router.delete("/memory", requireAdmin, asyncHandler(async (_req: Request, res: Response) => {
   const deleted = await cleanOldSessions(30);
   logger.info(`Limpeza de sessões: ${deleted} removidas`);
   return res.status(200).json({
     message: `${deleted} sessões antigas removidas.`,
     timestamp: new Date().toISOString(),
   });
-});
+}));
 
 // ─── Rotas de segurança (protegidas por admin) ────────────────────────────────
 
@@ -569,7 +676,7 @@ router.delete("/memory", requireAdmin, async (_req: Request, res: Response) => {
  * GET /security/ip/:ip
  * Retorna o status de segurança de um IP específico.
  */
-router.get("/security/ip/:ip", requireAdmin, async (req: Request, res: Response) => {
+router.get("/security/ip/:ip", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
   const { ip } = req.params;
   const record = await getIpStatus(ip);
 
@@ -591,26 +698,26 @@ router.get("/security/ip/:ip", requireAdmin, async (req: Request, res: Response)
   };
 
   return res.status(200).json(status);
-});
+}));
 
 /**
  * GET /security/logs/:ip
  * Retorna os últimos logs de segurança de um IP.
  * Query param: ?limit=20 (opcional)
  */
-router.get("/security/logs/:ip", requireAdmin, async (req: Request, res: Response) => {
+router.get("/security/logs/:ip", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
   const { ip } = req.params;
   const limit = Math.min(parseInt(req.query.limit as string || "20", 10), 100);
 
   const logs = await getSecurityLogs(ip, limit);
   return res.status(200).json({ ip, logs, count: logs.length });
-});
+}));
 
 /**
  * POST /security/unblock/:ip
  * Desbloqueia manualmente um IP e zera seu score de risco.
  */
-router.post("/security/unblock/:ip", requireAdmin, async (req: Request, res: Response) => {
+router.post("/security/unblock/:ip", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
   const { ip } = req.params;
 
   await unblockIp(ip);
@@ -621,14 +728,14 @@ router.post("/security/unblock/:ip", requireAdmin, async (req: Request, res: Res
     ip,
     timestamp: new Date().toISOString(),
   });
-});
+}));
 
 /**
  * DELETE /security/cleanup
  * Remove logs e registros de segurança antigos.
  * Query param: ?days=7 (opcional)
  */
-router.delete("/security/cleanup", requireAdmin, async (req: Request, res: Response) => {
+router.delete("/security/cleanup", requireAdmin, asyncHandler(async (req: Request, res: Response) => {
   const days = parseInt(req.query.days as string || "7", 10);
   const deleted = await cleanOldSecurityData(days);
 
@@ -638,7 +745,7 @@ router.delete("/security/cleanup", requireAdmin, async (req: Request, res: Respo
     days,
     timestamp: new Date().toISOString(),
   });
-});
+}));
 
 // ─── Rotas do painel administrativo (login + papel admin) ────────────────────
 // Todas as rotas administrativas usam a sessão de login e exigem role "admin".

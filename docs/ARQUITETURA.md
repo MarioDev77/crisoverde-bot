@@ -59,9 +59,14 @@ não tinha acesso a elas). **Não verificado:** qualquer chamada ao Gemini real,
 ## Riscos remanescentes
 
 - Detecção de injeção por padrões não generaliza (25% em ataques novos). Não confie nela como barreira.
-- `rejectUnauthorized: false` no Postgres (exigência do Railway) e limite por IP continuam como estavam.
-- A conta consome a cota diária mesmo se a chamada à IA falhar depois (o evento é gravado antes da resposta).
-- `injectionGuard` e a checagem de cota liberam a requisição se o banco falhar (fail-open, por disponibilidade).
+- TLS do PostgreSQL valida certificados por padrão; `DB_SSL_CA` permite informar a CA e `DB_SSL_INSECURE=true` desativa a validação somente por configuração explícita e com aviso.
+- A cota do chat é reservada numa transação antes da chamada à IA e finalizada ou removida depois. Falha do banco continua em fail-open com log; reservas interrompidas são descartadas após 10 minutos.
+- `injectionGuard` e a cota liberam a requisição se o banco falhar (fail-open, por disponibilidade); estabeleça limites conservadores e monitore esses avisos.
+- Login tem limite de 5 falhas por endereço de e-mail em 15 minutos além do limite por IP. JWT dura 2 horas e logout, troca ou redefinição de senha revogam sessões por `token_version`.
+- O chat exige e-mail confirmado. Os tokens expiram em 30 minutos e são de uso único, mas o envio está em stub: é necessário conectar um provedor por `MailSender` antes de habilitar esses fluxos em produção.
+- A exclusão da conta requer senha atual e remove registros vinculados por cascata, além da memória legada e do estado de segurança da conta.
+- O banco é acessado pelo backend com credenciais próprias; não há Supabase nem RLS neste projeto. A autorização por usuário é feita nas consultas/rotas do backend e deve continuar coberta por testes contra IDOR.
+- Os logs de segurança não armazenam trechos da mensagem e são retidos por 30 dias; o histórico antigo de `messageSnippet` é limpo na inicialização.
 - Sem fallback para outro **provedor**: só outros modelos Gemini (`GEMINI_FALLBACK_MODEL`; vazio = padrão `gemini-3.6-flash`, `gemini-3.5-flash-lite`; `none` desliga), com disjuntor por modelo.
 - Qualquer pessoa pode criar conta: defina `CHAT_DAILY_LIMIT_GLOBAL` para ter um teto real de gasto.
 - Assuntos são uma classificação aproximada por palavras-chave; não representa análise semântica nem grava a pergunta.
@@ -70,18 +75,26 @@ não tinha acesso a elas). **Não verificado:** qualquer chamada ao Gemini real,
 
 ## Verificações desta revisão (05/12/2026)
 
-Backend `npm run build`, frontend `npx tsc --noEmit` e `npm run build` passaram; `backend/npm test` passou
-(todas as suítes offline) e `backend/npm run eval` aprovou 25/25 verificações. Esta revisão não usou dados de
-usuários reais. Os testes com PostgreSQL e Gemini real não foram executados: não há banco isolado disponível
-no ambiente e a chave de produção não foi usada. A inspeção visual em navegador também não foi concluída.
+Backend `npx tsc --noEmit`, `npm run build` e `npm test` passaram; frontend `npx tsc --noEmit` e `npm run build`
+passaram. `npm audit --audit-level=high` encontrou zero vulnerabilidades altas no backend e frontend. Os testes
+incluem limite de login por e-mail, revogação por `token_version`, resposta 413 acima de 20 KB, IP confiável do
+BFF e reserva de cota com advisory lock. A busca local por padrões conhecidos das chaves de provedores não
+encontrou ocorrências no diretório nem no histórico Git disponível. Gitleaks foi configurado no CI, mas ainda
+não foi executado pelo GitHub.
+
+As migrações SQL foram revisadas no código, mas não executadas contra um PostgreSQL isolado; também não foram
+testados envio real de e-mail, Gemini real nem o deploy. O build do frontend ainda mostra um aviso de dependência
+do `useEffect` em `components/chat/Sidebar.tsx` e um aviso do Next.js por lockfiles em diretórios superiores.
 
 ## O que falta e depende de configuração ou conteúdo do responsável
 
-1. `BACKEND_API_URL` na hospedagem Next.js pode substituir o fallback de produção (útil para staging); o destino padrão do projeto é `https://crisoverde-bot-production.up.railway.app`.
+1. Configure o mesmo `BFF_SHARED_SECRET` na Vercel e Railway. `BACKEND_API_URL` na hospedagem Next.js pode substituir o destino padrão `https://crisoverde-bot-production.up.railway.app`.
 2. Preencher e revisar as entradas oficiais que permanecem em rascunho na base de conhecimento.
 3. Configurar preços atuais em `TOKEN_PRICE_INPUT_PER_MTOK` e `TOKEN_PRICE_OUTPUT_PER_MTOK` para mostrar estimativas; sem esses valores o painel exibe “—”.
-4. Rodar `npm run eval:live -- --judge` e `test:db`/`test:e2e` em ambiente isolado com Gemini e PostgreSQL de teste, e verificar deploy e dispositivos reais.
-5. Definir `CHAT_DAILY_LIMIT_GLOBAL` para estabelecer um teto compartilhado de uso; pesquisa continua opcional via `SEARCH_PROVIDER` + `SEARCH_API_KEY`.
+4. Conectar um provedor de e-mail implementando `MailSender`; o stub atual não entrega links de verificação nem recuperação.
+5. Definir `CHAT_DAILY_LIMIT_GLOBAL` com um teto compartilhado de uso; valor ausente em produção emite aviso e `0` desativa a proteção.
+6. O limitador de login por e-mail guarda tentativas em memória e pode reiniciar ou divergir entre múltiplas instâncias; para escala horizontal, mover para armazenamento compartilhado.
+7. Rodar `npm run eval:live -- --judge` e `test:db`/`test:e2e` em ambiente isolado com Gemini e PostgreSQL de teste, e verificar deploy e dispositivos reais.
 
 ## Evolução da CRISO.AI — MEGA PROMPT
 
