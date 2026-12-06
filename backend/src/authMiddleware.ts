@@ -71,15 +71,6 @@ export async function requireAuth(
   next();
 }
 
-/** Impede uso do chat antes da confirmação do endereço de e-mail. */
-export function requireVerifiedEmail(req: Request, res: Response, next: NextFunction): void {
-  if (!req.user?.emailVerified) {
-    res.status(403).json({ error: "Confirme seu e-mail para usar o chat.", code: "EMAIL_NOT_VERIFIED" });
-    return;
-  }
-  next();
-}
-
 /**
  * Middleware que exige um usuário autenticado E com papel "admin".
  * Deve ser usado DEPOIS de requireAuth na cadeia de middlewares.

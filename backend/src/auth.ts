@@ -16,7 +16,7 @@
 
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { logger } from "./logger";
 import { createPool } from "./db";
 
@@ -25,7 +25,6 @@ const pool = createPool();
 const JWT_SECRET = process.env.JWT_SECRET as string;
 const JWT_EXPIRES_IN = "2h";
 const BCRYPT_COST = 12;
-const ACTION_TOKEN_TTL_MINUTES = 30;
 const DUMMY_PASSWORD_HASH = bcrypt.hashSync(randomBytes(32).toString("hex"), BCRYPT_COST);
 
 export type UserRole = "user" | "admin";
@@ -36,7 +35,6 @@ export interface AuthUser {
   email: string;
   role: UserRole;
   createdAt: Date;
-  emailVerified: boolean;
   tokenVersion: number;
 }
 
@@ -88,20 +86,8 @@ export async function initAuthDB(): Promise<void> {
   });
 
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0`);
+  // Mantido apenas para a promoção administrativa legada; não bloqueia cadastro, login ou chat.
   await pool.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE`);
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS auth_action_tokens (
-      id BIGSERIAL PRIMARY KEY,
-      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      purpose TEXT NOT NULL CHECK (purpose IN ('verify_email','reset_password')),
-      token_hash TEXT NOT NULL UNIQUE,
-      expires_at TIMESTAMPTZ NOT NULL,
-      used_at TIMESTAMPTZ,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `);
-  await pool.query(`CREATE INDEX IF NOT EXISTS idx_auth_action_tokens_user ON auth_action_tokens(user_id, purpose, expires_at)`);
-
   await pool.query(`CREATE EXTENSION IF NOT EXISTS pgcrypto`); // gen_random_uuid()
 
   await pool.query(`
@@ -194,7 +180,7 @@ export async function createUser(
   const res = await pool.query(
     `INSERT INTO users (name, email, password_hash, role)
      VALUES ($1, $2, $3, 'user')
-     RETURNING id, name, email, role, created_at, email_verified, token_version`,
+     RETURNING id, name, email, role, created_at, token_version`,
     [name.trim(), normalizedEmail, passwordHash]
   );
 
@@ -205,7 +191,6 @@ export async function createUser(
     email: row.email,
     role: row.role,
     createdAt: row.created_at,
-    emailVerified: row.email_verified,
     tokenVersion: row.token_version,
   };
 }
@@ -214,7 +199,7 @@ export async function findUserByEmail(
   email: string
 ): Promise<(AuthUser & { passwordHash: string }) | null> {
   const res = await pool.query(
-    `SELECT id, name, email, role, password_hash, created_at, email_verified, token_version
+    `SELECT id, name, email, role, password_hash, created_at, token_version
      FROM users WHERE email = $1`,
     [email.trim().toLowerCase()]
   );
@@ -228,14 +213,13 @@ export async function findUserByEmail(
     role: row.role,
     passwordHash: row.password_hash,
     createdAt: row.created_at,
-    emailVerified: row.email_verified,
     tokenVersion: row.token_version,
   };
 }
 
 export async function findUserById(id: string): Promise<AuthUser | null> {
   const res = await pool.query(
-    `SELECT id, name, email, role, created_at, email_verified, token_version FROM users WHERE id = $1`,
+    `SELECT id, name, email, role, created_at, token_version FROM users WHERE id = $1`,
     [id]
   );
   if (!res.rows[0]) return null;
@@ -246,7 +230,6 @@ export async function findUserById(id: string): Promise<AuthUser | null> {
     email: row.email,
     role: row.role,
     createdAt: row.created_at,
-    emailVerified: row.email_verified,
     tokenVersion: row.token_version,
   };
 }
@@ -261,7 +244,7 @@ export function matchesAdminBootstrapEmail(email: string, configuredEmail = proc
 export async function promoteUserToAdmin(user: AuthUser): Promise<boolean> {
   if (!matchesAdminBootstrapEmail(user.email) || user.role === "admin") return false;
   const result = await pool.query("UPDATE users SET role='admin' WHERE id=$1 AND email_verified=TRUE RETURNING role", [user.id]);
-  if (!result.rowCount) throw new Error("ADMIN_BOOTSTRAP_USER_NOT_FOUND");
+  if (!result.rowCount) return false;
   user.role = "admin";
   return true;
 }
@@ -320,39 +303,6 @@ export async function incrementTokenVersion(userId: string): Promise<number> {
   const result = await pool.query("UPDATE users SET token_version=token_version+1 WHERE id=$1 RETURNING token_version", [userId]);
   if (!result.rowCount) throw new Error("USER_NOT_FOUND");
   return result.rows[0].token_version;
-}
-
-function hashActionToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
-
-export type AuthActionPurpose = "verify_email" | "reset_password";
-
-export async function createAuthActionToken(userId: string, purpose: AuthActionPurpose): Promise<string> {
-  const token = randomBytes(32).toString("base64url");
-  const tokenHash = hashActionToken(token);
-  await pool.query("DELETE FROM auth_action_tokens WHERE user_id=$1 AND purpose=$2 AND used_at IS NULL", [userId, purpose]);
-  await pool.query(
-    `INSERT INTO auth_action_tokens(user_id,purpose,token_hash,expires_at)
-     VALUES($1,$2,$3,NOW()+($4::text || ' minutes')::interval)`,
-    [userId, purpose, tokenHash, ACTION_TOKEN_TTL_MINUTES]
-  );
-  return token;
-}
-
-/** Consome o token de forma atômica: um token só pode ser usado uma vez. */
-export async function consumeAuthActionToken(token: string, purpose: AuthActionPurpose): Promise<string | null> {
-  const result = await pool.query(
-    `UPDATE auth_action_tokens SET used_at=NOW()
-     WHERE token_hash=$1 AND purpose=$2 AND used_at IS NULL AND expires_at>NOW()
-     RETURNING user_id`,
-    [hashActionToken(token), purpose]
-  );
-  return result.rows[0]?.user_id ?? null;
-}
-
-export async function markEmailVerified(userId: string): Promise<void> {
-  await pool.query("UPDATE users SET email_verified=TRUE WHERE id=$1", [userId]);
 }
 
 export async function updatePasswordAndRevokeSessions(userId: string, password: string): Promise<number> {

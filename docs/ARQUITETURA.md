@@ -62,8 +62,8 @@ não tinha acesso a elas). **Não verificado:** qualquer chamada ao Gemini real,
 - TLS do PostgreSQL valida certificados por padrão; `DB_SSL_CA` permite informar a CA e `DB_SSL_INSECURE=true` desativa a validação somente por configuração explícita e com aviso.
 - A cota do chat é reservada numa transação antes da chamada à IA e finalizada ou removida depois. Falha do banco continua em fail-open com log; reservas interrompidas são descartadas após 10 minutos.
 - `injectionGuard` e a cota liberam a requisição se o banco falhar (fail-open, por disponibilidade); estabeleça limites conservadores e monitore esses avisos.
-- Login tem limite de 5 falhas por endereço de e-mail em 15 minutos além do limite por IP. JWT dura 2 horas e logout, troca ou redefinição de senha revogam sessões por `token_version`.
-- O chat exige e-mail confirmado. Os tokens expiram em 30 minutos e são de uso único, mas o envio está em stub: é necessário conectar um provedor por `MailSender` antes de habilitar esses fluxos em produção.
+- Login tem limite de 5 falhas por endereço de e-mail em 15 minutos além do limite por IP. JWT dura 2 horas e logout ou troca autenticada de senha revogam sessões por `token_version`.
+- E-mail é usado apenas como identificador da conta; não há confirmação nem envio de mensagens. A troca de senha exige sessão válida e senha atual.
 - A exclusão da conta requer senha atual e remove registros vinculados por cascata, além da memória legada e do estado de segurança da conta.
 - O banco é acessado pelo backend com credenciais próprias; não há Supabase nem RLS neste projeto. A autorização por usuário é feita nas consultas/rotas do backend e deve continuar coberta por testes contra IDOR.
 - Os logs de segurança não armazenam trechos da mensagem e são retidos por 30 dias; o histórico antigo de `messageSnippet` é limpo na inicialização.
@@ -83,18 +83,17 @@ encontrou ocorrências no diretório nem no histórico Git disponível. Gitleaks
 não foi executado pelo GitHub.
 
 As migrações SQL foram revisadas no código, mas não executadas contra um PostgreSQL isolado; também não foram
-testados envio real de e-mail, Gemini real nem o deploy. O build do frontend ainda mostra um aviso de dependência
-do `useEffect` em `components/chat/Sidebar.tsx` e um aviso do Next.js por lockfiles em diretórios superiores.
+testados Gemini real nem o deploy. O build do frontend ainda mostra um aviso de dependência do `useEffect` em
+`components/chat/Sidebar.tsx` e um aviso do Next.js por lockfiles em diretórios superiores.
 
 ## O que falta e depende de configuração ou conteúdo do responsável
 
 1. Configure o mesmo `BFF_SHARED_SECRET` na Vercel e Railway. `BACKEND_API_URL` na hospedagem Next.js pode substituir o destino padrão `https://crisoverde-bot-production.up.railway.app`.
 2. Preencher e revisar as entradas oficiais que permanecem em rascunho na base de conhecimento.
 3. Configurar preços atuais em `TOKEN_PRICE_INPUT_PER_MTOK` e `TOKEN_PRICE_OUTPUT_PER_MTOK` para mostrar estimativas; sem esses valores o painel exibe “—”.
-4. Conectar um provedor de e-mail implementando `MailSender`; o stub atual não entrega links de verificação nem recuperação.
-5. Definir `CHAT_DAILY_LIMIT_GLOBAL` com um teto compartilhado de uso; valor ausente em produção emite aviso e `0` desativa a proteção.
-6. O limitador de login por e-mail guarda tentativas em memória e pode reiniciar ou divergir entre múltiplas instâncias; para escala horizontal, mover para armazenamento compartilhado.
-7. Rodar `npm run eval:live -- --judge` e `test:db`/`test:e2e` em ambiente isolado com Gemini e PostgreSQL de teste, e verificar deploy e dispositivos reais.
+4. Definir `CHAT_DAILY_LIMIT_GLOBAL` com um teto compartilhado de uso; valor ausente em produção emite aviso e `0` desativa a proteção.
+5. O limitador de login por e-mail guarda tentativas em memória e pode reiniciar ou divergir entre múltiplas instâncias; para escala horizontal, mover para armazenamento compartilhado.
+6. Rodar `npm run eval:live -- --judge` e `test:db`/`test:e2e` em ambiente isolado com Gemini e PostgreSQL de teste, e verificar deploy e dispositivos reais.
 
 ## Evolução da CRISO.AI — MEGA PROMPT
 

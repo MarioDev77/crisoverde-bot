@@ -43,15 +43,11 @@ import {
   loginEmailRetryAfter,
   recordFailedLogin,
   clearFailedLogin,
-  createAuthActionToken,
-  consumeAuthActionToken,
-  markEmailVerified,
   incrementTokenVersion,
   updatePasswordAndRevokeSessions,
   deleteUserAccount,
 } from "./auth";
-import { requireAuth, requireVerifiedEmail, requireAdminRole, COOKIE_NAME } from "./authMiddleware";
-import { sendMail } from "./mail";
+import { requireAuth, requireAdminRole, COOKIE_NAME } from "./authMiddleware";
 import { asyncHandler } from "./asyncHandler";
 import {
   getOverview,
@@ -63,11 +59,6 @@ import {
 } from "./metrics";
 
 const router = Router();
-
-async function sendAuthMessage(to: string, subject: string, text: string): Promise<void> {
-  try { await sendMail({ to, subject, text }); }
-  catch { logger.error("Falha no envio de e-mail de autenticação; a resposta permanece genérica"); }
-}
 
 function hasExpectedAttachmentSignature(mime: string, bytes: Buffer): boolean {
   if (mime === "image/png") return bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
@@ -191,18 +182,15 @@ router.post("/auth/register", authRateLimit, async (req: Request, res: Response)
     if (existing) {
       // Mantém custo de senha semelhante ao caminho de criação para reduzir enumeração por tempo.
       await verifyLoginPassword(password, null);
-      return res.status(202).json({ message: "Se os dados puderem ser usados, enviaremos as próximas instruções por e-mail." });
+      return res.status(202).json({ message: "Se os dados puderem ser usados, você poderá entrar com seu e-mail e senha." });
     }
 
     const user = await createUser(name, email, password);
-    const verifyToken = await createAuthActionToken(user.id, "verify_email");
-    const frontendUrl = (process.env.FRONTEND_URL || "https://crisoverde-bot.vercel.app").replace(/\/$/, "");
-    await sendAuthMessage(user.email, "Confirme seu e-mail na CRISO.AI", `Para confirmar seu e-mail, acesse: ${frontendUrl}/verificar-email?token=${encodeURIComponent(verifyToken)}. O link expira em 30 minutos.`);
     logger.info("Novo usuário cadastrado", { userId: user.id, ip: req.clientIp });
-    return res.status(202).json({ message: "Se os dados puderem ser usados, enviaremos as próximas instruções por e-mail." });
+    return res.status(201).json({ message: "Conta criada. Entre com seu e-mail e senha." });
   } catch (err) {
     if (typeof err === "object" && err !== null && "code" in err && (err as { code?: string }).code === "23505") {
-      return res.status(202).json({ message: "Se os dados puderem ser usados, enviaremos as próximas instruções por e-mail." });
+      return res.status(202).json({ message: "Se os dados puderem ser usados, você poderá entrar com seu e-mail e senha." });
     }
     logger.error("Erro ao cadastrar usuário", { err: String(err) });
     return res.status(500).json({ error: "Erro interno ao criar conta.", code: "INTERNAL_ERROR" });
@@ -249,7 +237,7 @@ router.post("/auth/login", authRateLimit, async (req: Request, res: Response) =>
     logger.info("Login realizado", { userId: user.id, ip: req.clientIp });
 
     return res.status(200).json({
-      user: { id: user.id, name: user.name, email: user.email, role: user.role, emailVerified: user.emailVerified },
+      user: { id: user.id, name: user.name, email: user.email, role: user.role },
     });
   } catch (err) {
     logger.error("Erro ao fazer login", { err: String(err) });
@@ -263,47 +251,6 @@ router.post("/auth/logout", requireAuth, asyncHandler(async (req: Request, res: 
   await incrementTokenVersion(req.user!.id);
   clearSessionCookies(res);
   return res.status(200).json({ message: "Sessão encerrada." });
-}));
-
-router.post("/auth/verify-email", asyncHandler(async (req: Request, res: Response) => {
-  const token = req.body?.token;
-  if (typeof token !== "string" || token.length < 32 || token.length > 200) return res.status(400).json({ error: "Link de confirmação inválido ou expirado." });
-  const userId = await consumeAuthActionToken(token, "verify_email");
-  if (!userId) return res.status(400).json({ error: "Link de confirmação inválido ou expirado." });
-  await markEmailVerified(userId);
-  return res.status(200).json({ message: "E-mail confirmado. Você já pode conversar com a CRISO.AI." });
-}));
-
-router.post("/auth/verification-email", requireAuth, asyncHandler(async (req: Request, res: Response) => {
-  const user = req.user!;
-  if (user.emailVerified) return res.status(200).json({ message: "Seu e-mail já está confirmado." });
-  const token = await createAuthActionToken(user.id, "verify_email");
-  const frontendUrl = (process.env.FRONTEND_URL || "https://crisoverde-bot.vercel.app").replace(/\/$/, "");
-  await sendAuthMessage(user.email, "Confirme seu e-mail na CRISO.AI", `Acesse ${frontendUrl}/verificar-email?token=${encodeURIComponent(token)}. O link expira em 30 minutos.`);
-  return res.status(202).json({ message: "Se o envio estiver configurado, você receberá um novo link em breve." });
-}));
-
-router.post("/auth/password-reset", authRateLimit, asyncHandler(async (req: Request, res: Response) => {
-  const email = req.body?.email;
-  if (typeof email !== "string" || email.length > 254) return res.status(400).json({ error: "Informe um e-mail válido." });
-  const user = await findUserByEmail(email);
-  if (user) {
-    const token = await createAuthActionToken(user.id, "reset_password");
-    const frontendUrl = (process.env.FRONTEND_URL || "https://crisoverde-bot.vercel.app").replace(/\/$/, "");
-    await sendAuthMessage(user.email, "Redefina sua senha da CRISO.AI", `Acesse ${frontendUrl}/redefinir-senha?token=${encodeURIComponent(token)}. O link expira em 30 minutos.`);
-  }
-  return res.status(202).json({ message: "Se existir uma conta com esse e-mail, enviaremos as instruções de recuperação." });
-}));
-
-router.post("/auth/password-reset/confirm", asyncHandler(async (req: Request, res: Response) => {
-  const { token, password } = req.body ?? {};
-  if (typeof token !== "string" || token.length < 32 || token.length > 200 || typeof password !== "string" || password.length < 8 || password.length > 128 || !/[a-zA-Z]/.test(password) || !/[0-9]/.test(password)) {
-    return res.status(400).json({ error: "Link inválido ou senha fora dos requisitos." });
-  }
-  const userId = await consumeAuthActionToken(token, "reset_password");
-  if (!userId) return res.status(400).json({ error: "Link inválido ou expirado." });
-  await updatePasswordAndRevokeSessions(userId, password);
-  return res.status(200).json({ message: "Senha redefinida. Entre novamente com a nova senha." });
 }));
 
 router.post("/auth/change-password", requireAuth, asyncHandler(async (req: Request, res: Response) => {
@@ -333,7 +280,7 @@ router.delete("/me/account", requireAuth, asyncHandler(async (req: Request, res:
 router.get("/auth/me", requireAuth, (req: Request, res: Response) => {
   const user = req.user!;
   return res.status(200).json({
-    user: { id: user.id, name: user.name, email: user.email, role: user.role, emailVerified: user.emailVerified },
+    user: { id: user.id, name: user.name, email: user.email, role: user.role },
   });
 });
 
@@ -344,7 +291,7 @@ router.get("/auth/me", requireAuth, (req: Request, res: Response) => {
 // pessoa apenas adivinhando ou reaproveitando um sessionId.
 // injectionGuard roda depois, olhando o conteúdo da mensagem.
 
-router.post("/chat", requireAuth, requireVerifiedEmail, chatUserRateLimit, injectionGuard, async (req: Request, res: Response) => {
+router.post("/chat", requireAuth, chatUserRateLimit, injectionGuard, async (req: Request, res: Response) => {
   const { message, history = [], conversationId, attachments = [], mode = "auto" } = req.body as ChatRequest;
   const sid = req.user!.id;
 

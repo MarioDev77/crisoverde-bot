@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Leaf, Loader2 } from "lucide-react";
@@ -15,6 +15,14 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("registered") === "1") {
+      setNotice("Conta criada. Entre com seu e-mail e senha.");
+      window.history.replaceState({}, "", "/login");
+    }
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -42,6 +50,7 @@ export default function LoginPage() {
         </div>
 
         <form onSubmit={handleSubmit} className="card space-y-4 p-6">
+          {notice && <p className="rounded-lg bg-forest/10 px-3 py-2 text-sm text-forest" role="status">{notice}</p>}
           {error && (
             <p className="rounded-lg bg-rust/10 px-3 py-2 text-sm text-rust" role="alert">
               {error}
@@ -80,10 +89,6 @@ export default function LoginPage() {
             {busy ? <Loader2 size={16} className="animate-spin" /> : "Entrar"}
           </button>
         </form>
-
-        <p className="mt-3 text-center text-sm">
-          <Link href="/recuperar-senha" className="font-medium text-forest hover:underline">Esqueci minha senha</Link>
-        </p>
 
         <p className="mt-5 text-center text-sm text-ink/60">
           Ainda não tem conta?{" "}
