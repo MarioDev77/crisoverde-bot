@@ -348,3 +348,7 @@ html {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Central de Ações: halo suave atrás do mascote durante a geração */
+.criso-gen-halo { position: relative; display: grid; place-items: center; width: 148px; height: 148px; border-radius: 9999px; background: radial-gradient(closest-side, rgb(var(--c-accent) / .16), transparent); animation: criso-gen-breathe 2.4s ease-in-out infinite; }
+@keyframes criso-gen-breathe { 0%, 100% { transform: scale(.96); opacity: .85; } 50% { transform: scale(1.04); opacity: 1; } }
