@@ -16,7 +16,7 @@ export const MODE_INFO: Record<ChatMode, { label: string; desc: string }> = {
   exercises: { label: "Exercícios", desc: "Cria exercícios e corrige com explicação." },
   activities: { label: "Atividades", desc: "Sugere atividades para casa, escola ou comunidade." },
   resources: { label: "Conteúdos", desc: "Recomenda onde aprender, sem inventar fontes." },
-  pdf: { label: "Gerar PDF", desc: "Descreva o tema: a CRISO.AI pesquisa, redige e entrega o PDF aqui na conversa." },
+  pdf: { label: "Gerar PDF", desc: "Descreva o tema e, se quiser, o estilo e a cor (ex.: “executivo, azul”). O PDF aparece aqui na conversa." },
 };
 
 const RESPONSE_MODES: ChatMode[] = ["auto", "developer", "teacher", "sustainability"];

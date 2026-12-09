@@ -6,7 +6,7 @@ import { advancedRateLimit } from "./securityMiddleware";
 import { getReply } from "./ai/chat";
 import { isSearchProviderConfigured } from "./search";
 import { strFromU8, unzipSync } from "fflate";
-import { generateActionFile, generateDesignedReportPdf, type ExportFormat } from "./actionFormats";
+import { generateActionFile, generateDesignedReportPdf, detectPdfDesign, normalizePdfDesign, type ExportFormat } from "./actionFormats";
 import { logger } from "./logger";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -462,7 +462,8 @@ export function createWorkspaceRouter(auth: (req: Request, res: Response, next: 
         attempts: meta.attempts, topic: "criar_documento_pesquisado",
       });
       const title = markdown.match(/^#\s+(.+)$/m)?.[1]?.trim().slice(0, 140) || requestedTitle || "Relatório pesquisado";
-      res.json({ title, content: markdown, sources: usableSources, researched: true });
+      const design = { ...detectPdfDesign(prompt), ...normalizePdfDesign(req.body) };
+      res.json({ title, content: markdown, sources: usableSources, researched: true, design });
     } catch (error) {
       logger.error("Falha ao criar documento pesquisado", { userId: req.user!.id, error: String(error) });
       res.status(502).json({ error: "Não foi possível pesquisar e redigir o documento agora. Tente novamente.", code: "DOCUMENT_DRAFT_FAILED" });
@@ -474,7 +475,7 @@ export function createWorkspaceRouter(auth: (req: Request, res: Response, next: 
     const content = typeof req.body?.content === "string" ? req.body.content : "";
     if (!content.trim() || Buffer.byteLength(content, "utf8") > 200 * 1024 || title.length > 140) return res.status(400).json({ error: "Título ou conteúdo inválido para prévia. O limite é 200 KB." });
     try {
-      const pdf = await generateDesignedReportPdf(title, content);
+      const pdf = await generateDesignedReportPdf(title, content, normalizePdfDesign(req.body?.design));
       await authPool.query("INSERT INTO action_runs(user_id,action,status) VALUES($1,'preview_researched_pdf','completed')", [req.user!.id]);
       res.setHeader("Content-Type", "application/pdf");
       res.setHeader("Content-Disposition", "inline; filename=previa-criso.pdf");

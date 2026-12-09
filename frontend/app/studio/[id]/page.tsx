@@ -5,9 +5,11 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, Download, FilePlus2, FileText, ListOrdered, List, LoaderCircle, Save, Search, Trash2, Upload, Heading2, Heading3 } from "lucide-react";
 import { AuthGuard } from "@/components/AuthGuard";
+import { DesignPicker } from "@/components/DesignPicker";
 import { GeneratingState } from "@/components/GeneratingState";
 import { Badge, Button, Input, Tabs, Textarea, Toast } from "@/components/ui";
 import { api } from "@/lib/api";
+import type { PdfDesign } from "@/lib/types";
 
 type Project = { id: string; name: string; description: string; status: string };
 type ProjectFile = { path: string; content: string; updatedAt: string };
@@ -33,6 +35,7 @@ function StudioWorkspace() {
   const [side, setSide] = useState<Side>("notes");
   const [previewUrl, setPreviewUrl] = useState("");
   const [phase, setPhase] = useState(0);
+  const [design, setDesign] = useState<PdfDesign>({});
   const [rendering, setRendering] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -143,12 +146,12 @@ function StudioWorkspace() {
     } catch (err) { setError(err instanceof Error ? err.message : "Não foi possível excluir o documento."); }
   }
 
-  async function renderPdf(): Promise<string> {
+  async function renderPdf(nextDesign: PdfDesign = design): Promise<string> {
     if (!draft.trim() || rendering) return "";
     setRendering(true); setPhase(0); setError(""); setNotice("");
     timers.current.push(setTimeout(() => setPhase(1), 1500), setTimeout(() => setPhase(2), 4000));
     try {
-      const blob = await api.file("/actions/preview", { title: pdfTitle(selected, draft), content: draft });
+      const blob = await api.file("/actions/preview", { title: pdfTitle(selected, draft), content: draft, design: nextDesign });
       const url = URL.createObjectURL(blob);
       setPreviewUrl((old) => { if (old) URL.revokeObjectURL(old); return url; });
       return url;
@@ -268,6 +271,7 @@ function StudioWorkspace() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-criso-line px-4 py-2">
                   <Tabs<View> label="Modo do documento" value={view} onChange={(v) => (v === "preview" ? void showPreview() : setView("edit"))} items={[{ value: "edit", label: "Editar" }, { value: "preview", label: "Prévia PDF" }]} />
                   <div className="flex items-center gap-1">
+                    {view === "preview" && <DesignPicker value={design} styleAuto="Editorial" paletteAuto="Cor do assunto" disabled={rendering} className="mr-2 w-72" onChange={(next) => { setDesign(next); void renderPdf(next); }} />}
                     {view === "edit" && toolbar.map((t) => (
                       <Button key={t.label} variant="quiet" size="compact" onClick={() => format(t.prefix)} aria-label={t.label} title={t.label}>{t.icon}</Button>
                     ))}

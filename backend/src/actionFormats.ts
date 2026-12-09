@@ -59,8 +59,52 @@ async function makePdf(content: string): Promise<Buffer> {
   return result;
 }
 
+export type PdfStyle = "editorial" | "executivo" | "minimalista" | "moderno";
+export type PdfPalette = "azul" | "verde" | "vermelho" | "roxo" | "laranja" | "rosa" | "grafite";
+export interface PdfDesign { style?: PdfStyle; palette?: PdfPalette }
+export const PDF_STYLES: PdfStyle[] = ["editorial", "executivo", "minimalista", "moderno"];
+export const PDF_PALETTE_NAMES: PdfPalette[] = ["azul", "verde", "vermelho", "roxo", "laranja", "rosa", "grafite"];
+
+const PDF_PALETTES: Record<PdfPalette, { forest: string; accent: string; mint: string; paper: string; ink: string; muted: string; line: string }> = {
+  azul: { forest: "#0F2A4A", accent: "#4DA3FF", mint: "#D6E9FF", paper: "#F3F8FF", ink: "#1B2B3F", muted: "#62748A", line: "#D3E0F0" },
+  verde: { forest: "#12402B", accent: "#58C27D", mint: "#D9F3E2", paper: "#F4FBF6", ink: "#1F3328", muted: "#5E7466", line: "#D3E8DA" },
+  vermelho: { forest: "#5A1620", accent: "#FF5A5F", mint: "#FFDADB", paper: "#FFF6F6", ink: "#3A1E22", muted: "#7C6266", line: "#F0D6D8" },
+  roxo: { forest: "#3A1F66", accent: "#A78BFA", mint: "#E9E1FF", paper: "#FAF8FF", ink: "#2D2347", muted: "#6F6890", line: "#E3DCF5" },
+  laranja: { forest: "#5A2D0C", accent: "#FF9A3D", mint: "#FFE6CC", paper: "#FFF9F2", ink: "#3C2A1B", muted: "#7D6A58", line: "#F0DEC8" },
+  rosa: { forest: "#5C1D45", accent: "#FF7AB6", mint: "#FFDDEC", paper: "#FFF7FB", ink: "#3E2234", muted: "#80667A", line: "#F1D9E6" },
+  grafite: { forest: "#202428", accent: "#C9A24B", mint: "#ECE6D6", paper: "#F7F7F5", ink: "#25282C", muted: "#6B7075", line: "#DEDEDA" },
+};
+
+const plain = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Valida um design vindo do cliente: só aceita nomes conhecidos. */
+export function normalizePdfDesign(raw: unknown): PdfDesign {
+  const input = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const style = PDF_STYLES.find((item) => item === input.style);
+  const palette = PDF_PALETTE_NAMES.find((item) => item === input.palette);
+  return { ...(style ? { style } : {}), ...(palette ? { palette } : {}) };
+}
+
+/** Lê o estilo e a cor pedidos em texto livre ("em estilo executivo, azul"). */
+export function detectPdfDesign(text: string): PdfDesign {
+  const t = plain(text);
+  const design: PdfDesign = {};
+  if (/executiv|corporativ|formal|profissional|institucional|empresarial/.test(t)) design.style = "executivo";
+  else if (/minimalis|clean|limpo|sobri|enxuto/.test(t)) design.style = "minimalista";
+  else if (/modern|ousad|impactante|criativ|vibrante|colorid|jovem|arrojad/.test(t)) design.style = "moderno";
+  else if (/editorial|revista|classico|elegante|ilustrad/.test(t)) design.style = "editorial";
+  const colorWords: Array<[RegExp, PdfPalette]> = [
+    [/\bazul|azuis\b/, "azul"], [/\bverde/, "verde"], [/\bvermelh|\brubro/, "vermelho"], [/\broxo|\blilas|\bviolet/, "roxo"],
+    [/\blaranja/, "laranja"], [/\brosa\b|\bpink/, "rosa"], [/\bgrafite|\bpreto|\bcinza|\bdourad|\bsobrio escuro/, "grafite"],
+  ];
+  const found = colorWords.find(([re]) => re.test(t));
+  if (found) design.palette = found[1];
+  return design;
+}
+
 /** Gera uma página de capa ilustrada e páginas internas diagramadas para a prévia final do relatório. */
-export async function generateDesignedReportPdf(title: string, content: string): Promise<Buffer> {
+export async function generateDesignedReportPdf(title: string, content: string, design: PdfDesign = {}): Promise<Buffer> {
+  const style: PdfStyle = design.style ?? "editorial";
   const document = new PDFDocument({ size: "A4", layout: "landscape", margin: 52, bufferPages: true, info: { Title: title, Creator: "CRISO.AI" } });
   const chunks: Buffer[] = [];
   const output = new PassThrough();
@@ -92,7 +136,8 @@ export async function generateDesignedReportPdf(title: string, content: string):
     { match: /biodiversidade|fauna|flora|floresta|amazonia|mata atlantica|natureza|conservacao|desmatamento/, name: "Biodiversidade", motif: "nature", forest: "#294B35", accent: "#B6D17A", mint: "#EAF2D4", paper: "#FBFCF5", ink: "#303D32", muted: "#687568", line: "#DCE6CC", display: "Times-Bold", body: "Helvetica" },
     { match: /justica|social|comunidade|povos|trabalho|desigualdade|educacao|saude|direitos|inclusao/, name: "Sociedade", motif: "people", forest: "#4B285B", accent: "#F28BB3", mint: "#FFE0EC", paper: "#FFF9FC", ink: "#382C3B", muted: "#7B6A7D", line: "#EAD9E6", display: "Times-Bold", body: "Helvetica" },
   ];
-  const theme = themes.find((candidate) => candidate.match.test(titleSubject)) ?? themes.find((candidate) => candidate.match.test(subject)) ?? { name: "Editorial contemporâneo", motif: "editorial", forest: "#263B5A", accent: "#F2A65A", mint: "#FFE8CB", paper: "#F8FAFD", ink: "#283447", muted: "#69778A", line: "#DCE4EF", display: "Helvetica-Bold", body: "Times-Roman" };
+  const baseTheme = themes.find((candidate) => candidate.match.test(titleSubject)) ?? themes.find((candidate) => candidate.match.test(subject)) ?? { name: "Editorial contemporâneo", motif: "editorial", forest: "#263B5A", accent: "#F2A65A", mint: "#FFE8CB", paper: "#F8FAFD", ink: "#283447", muted: "#69778A", line: "#DCE4EF", display: "Helvetica-Bold", body: "Times-Roman" };
+  const theme = { ...baseTheme, ...(design.palette ? PDF_PALETTES[design.palette] : {}) };
   const colors = theme;
   const accent = theme.accent;
   const bodyBold = theme.body === "Times-Roman" ? "Times-Bold" : theme.body === "Courier" ? "Courier-Bold" : "Helvetica-Bold";
@@ -105,65 +150,118 @@ export async function generateDesignedReportPdf(title: string, content: string):
     .replace(/\s+/g, " ")
     .trim();
 
-  // Capa: paleta, tipografia e símbolo vetorial escolhidos conforme o assunto.
-  document.rect(0, 0, pageWidth, pageHeight).fill(colors.forest);
-  document.save();
-  document.fillOpacity(0.12).fill(accent).circle(pageWidth - 36, 100, 210).fill();
-  document.fillOpacity(0.10).fill("#FFFFFF").circle(78, pageHeight - 96, 170).fill();
-  document.fillOpacity(1);
-  const cx = pageWidth - 150;
-  const cy = 270;
-  document.fillColor(colors.mint).circle(cx, cy, 76).fill();
-  document.lineWidth(2).strokeColor(accent);
-  if (theme.motif === "ocean") {
-    for (let i = 0; i < 3; i++) document.moveTo(cx - 53, cy - 25 + i * 25).bezierCurveTo(cx - 25, cy - 43 + i * 25, cx - 10, cy - 7 + i * 25, cx + 12, cy - 25 + i * 25).bezierCurveTo(cx + 29, cy - 38 + i * 25, cx + 41, cy - 12 + i * 25, cx + 53, cy - 20 + i * 25).stroke();
-  } else if (theme.motif === "city") {
-    document.fillColor(accent).rect(cx - 51, cy - 20, 27, 74).fill().rect(cx - 18, cy - 45, 35, 99).fill().rect(cx + 23, cy - 8, 28, 62).fill();
-    document.fillColor(colors.forest);
-    for (let row = 0; row < 4; row++) for (let col = 0; col < 2; col++) document.rect(cx - 11 + col * 15, cy - 34 + row * 20, 6, 8).fill();
-  } else if (theme.motif === "energy") {
-    document.fillColor(accent).circle(cx, cy - 9, 27).fill();
-    for (let i = 0; i < 8; i++) { const angle = i * Math.PI / 4; document.moveTo(cx + Math.cos(angle) * 39, cy - 9 + Math.sin(angle) * 39).lineTo(cx + Math.cos(angle) * 53, cy - 9 + Math.sin(angle) * 53).stroke(); }
-    document.fillColor(colors.forest).moveTo(cx - 43, cy + 22).lineTo(cx + 42, cy + 22).lineTo(cx + 53, cy + 52).lineTo(cx - 34, cy + 52).closePath().fill();
-    document.strokeColor(colors.mint).lineWidth(1).moveTo(cx - 10, cy + 23).lineTo(cx - 4, cy + 51).moveTo(cx + 15, cy + 23).lineTo(cx + 20, cy + 51).moveTo(cx - 39, cy + 37).lineTo(cx + 47, cy + 37).stroke();
-  } else if (theme.motif === "people") {
-    for (const [dx, scale] of [[-34, 0.8], [0, 1.05], [34, 0.8]] as const) {
-      document.fillColor(accent).circle(cx + dx, cy - 22 * scale, 15 * scale).fill();
-      document.fillColor(dx === 0 ? colors.forest : accent).roundedRect(cx + dx - 19 * scale, cy + 1, 38 * scale, 42 * scale, 12).fill();
-    }
-  } else if (theme.motif === "reuse") {
-    for (let i = 0; i < 3; i++) {
-      document.save().translate(cx, cy).rotate(i * 120).fillColor(accent);
-      document.moveTo(-27, -39).lineTo(8, -39).lineTo(8, -49).lineTo(32, -27).lineTo(8, -6).lineTo(8, -17).lineTo(-27, -17).closePath().fill();
-      document.restore();
-    }
-  } else if (theme.motif === "nature") {
-    document.lineWidth(2).strokeColor(colors.forest).moveTo(cx - 37, cy + 47).bezierCurveTo(cx - 19, cy + 20, cx + 12, cy - 2, cx + 36, cy - 43).stroke();
-    for (const [x, y, rotation] of [[-26, 24, -42], [-7, 7, 34], [13, -15, -35], [28, -34, 37]] as const) {
-      document.save().translate(cx + x, cy + y).rotate(rotation);
-      document.fillColor(accent).ellipse(0, 0, 12, 25).fill();
-      document.restore();
-    }
-  } else {
-    document.ellipse(cx, cy, 67, 24).stroke();
-    document.ellipse(cx, cy, 30, 67).stroke();
-    document.circle(cx, cy, 8).fill(accent);
-  }
-  // A marca editorial no rodapé também assume a cor do tema, sem repetir folhas em todas as capas.
-  for (let i = 0; i < 4; i++) document.fillColor(i % 2 ? accent : colors.mint).circle(margin + i * 24, pageHeight - 84, 8 + (i % 2) * 3).fill();
-  document.font(theme.display).fontSize(11).fillColor(colors.mint).text(`CRISO.AI  ·  ${theme.name.toUpperCase()}`, margin, 82, { characterSpacing: 1.2 });
-  document.font(theme.display).fontSize(30).fillColor("#FFFFFF").text(normalizedTitle, margin, 160, { width: contentWidth - 240, height: 112, ellipsis: true, lineGap: 5 });
-  document.moveTo(margin, 271).lineTo(margin + 64, 271).lineWidth(3).strokeColor(accent).stroke();
+  // Capa: o estilo escolhe a composição; o tema (assunto) e a paleta escolhem as cores.
+  const dateText = new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" }).format(new Date());
   const firstParagraph = content.split(/\r?\n/).filter((line) => !/^\s*#{1,6}\s/.test(line)).map(stripMarkdown).find((line) => line.length > 45) || "Uma visão clara, prática e fundamentada para compreender desafios e caminhos de transformação.";
-  document.font(theme.body).fontSize(13).fillColor(colors.mint).text(firstParagraph.slice(0, 360), margin, 294, { width: Math.min(contentWidth * 0.72, 480), height: 92, lineGap: 5, ellipsis: true });
-  document.font(theme.body).fontSize(10).fillColor(colors.mint).text(`Pesquisa preparada em ${new Intl.DateTimeFormat("pt-BR", { dateStyle: "long" }).format(new Date())}`, margin + 112, pageHeight - 86, { width: contentWidth - 112, height: 14, lineBreak: false });
+  const drawMotif = (cx: number, cy: number) => {
+    document.fillColor(colors.mint).circle(cx, cy, 76).fill();
+    document.lineWidth(2).strokeColor(accent);
+    if (theme.motif === "ocean") {
+      for (let i = 0; i < 3; i++) document.moveTo(cx - 53, cy - 25 + i * 25).bezierCurveTo(cx - 25, cy - 43 + i * 25, cx - 10, cy - 7 + i * 25, cx + 12, cy - 25 + i * 25).bezierCurveTo(cx + 29, cy - 38 + i * 25, cx + 41, cy - 12 + i * 25, cx + 53, cy - 20 + i * 25).stroke();
+    } else if (theme.motif === "city") {
+      document.fillColor(accent).rect(cx - 51, cy - 20, 27, 74).fill().rect(cx - 18, cy - 45, 35, 99).fill().rect(cx + 23, cy - 8, 28, 62).fill();
+      document.fillColor(colors.forest);
+      for (let row = 0; row < 4; row++) for (let col = 0; col < 2; col++) document.rect(cx - 11 + col * 15, cy - 34 + row * 20, 6, 8).fill();
+    } else if (theme.motif === "energy") {
+      document.fillColor(accent).circle(cx, cy - 9, 27).fill();
+      for (let i = 0; i < 8; i++) { const angle = i * Math.PI / 4; document.moveTo(cx + Math.cos(angle) * 39, cy - 9 + Math.sin(angle) * 39).lineTo(cx + Math.cos(angle) * 53, cy - 9 + Math.sin(angle) * 53).stroke(); }
+      document.fillColor(colors.forest).moveTo(cx - 43, cy + 22).lineTo(cx + 42, cy + 22).lineTo(cx + 53, cy + 52).lineTo(cx - 34, cy + 52).closePath().fill();
+      document.strokeColor(colors.mint).lineWidth(1).moveTo(cx - 10, cy + 23).lineTo(cx - 4, cy + 51).moveTo(cx + 15, cy + 23).lineTo(cx + 20, cy + 51).moveTo(cx - 39, cy + 37).lineTo(cx + 47, cy + 37).stroke();
+    } else if (theme.motif === "people") {
+      for (const [dx, scale] of [[-34, 0.8], [0, 1.05], [34, 0.8]] as const) {
+        document.fillColor(accent).circle(cx + dx, cy - 22 * scale, 15 * scale).fill();
+        document.fillColor(dx === 0 ? colors.forest : accent).roundedRect(cx + dx - 19 * scale, cy + 1, 38 * scale, 42 * scale, 12).fill();
+      }
+    } else if (theme.motif === "reuse") {
+      for (let i = 0; i < 3; i++) {
+        document.save().translate(cx, cy).rotate(i * 120).fillColor(accent);
+        document.moveTo(-27, -39).lineTo(8, -39).lineTo(8, -49).lineTo(32, -27).lineTo(8, -6).lineTo(8, -17).lineTo(-27, -17).closePath().fill();
+        document.restore();
+      }
+    } else if (theme.motif === "nature") {
+      document.lineWidth(2).strokeColor(colors.forest).moveTo(cx - 37, cy + 47).bezierCurveTo(cx - 19, cy + 20, cx + 12, cy - 2, cx + 36, cy - 43).stroke();
+      for (const [x, y, rotation] of [[-26, 24, -42], [-7, 7, 34], [13, -15, -35], [28, -34, 37]] as const) {
+        document.save().translate(cx + x, cy + y).rotate(rotation);
+        document.fillColor(accent).ellipse(0, 0, 12, 25).fill();
+        document.restore();
+      }
+    } else {
+      document.ellipse(cx, cy, 67, 24).stroke();
+      document.ellipse(cx, cy, 30, 67).stroke();
+      document.circle(cx, cy, 8).fill(accent);
+    }
+  };
+  document.save();
+  if (style === "executivo") {
+    document.rect(0, 0, pageWidth, pageHeight).fill("#FFFFFF");
+    document.rect(0, 0, 250, pageHeight).fill(colors.forest);
+    document.rect(250, 0, 6, pageHeight).fill(accent);
+    document.font(theme.display).fontSize(11).fillColor(colors.mint).text("CRISO.AI", 36, 56, { characterSpacing: 2, lineBreak: false });
+    document.moveTo(36, 80).lineTo(84, 80).lineWidth(2).strokeColor(accent).stroke();
+    drawMotif(125, pageHeight / 2 + 10);
+    document.font(theme.body).fontSize(9).fillColor(colors.mint).text(dateText, 36, pageHeight - 56, { width: 190, height: 12, lineBreak: false });
+    document.font(theme.display).fontSize(10).fillColor(colors.muted).text(theme.name.toUpperCase(), 304, 150, { characterSpacing: 1.6, lineBreak: false });
+    document.font(theme.display).fontSize(32).fillColor(colors.forest).text(normalizedTitle, 304, 176, { width: pageWidth - 304 - margin, height: 120, ellipsis: true, lineGap: 5 });
+    document.moveTo(304, 306).lineTo(368, 306).lineWidth(3).strokeColor(accent).stroke();
+    document.font(theme.body).fontSize(13).fillColor(colors.ink).text(firstParagraph.slice(0, 360), 304, 328, { width: pageWidth - 304 - margin - 40, height: 110, lineGap: 5, ellipsis: true });
+  } else if (style === "minimalista") {
+    document.rect(0, 0, pageWidth, pageHeight).fill("#FFFFFF");
+    document.font(theme.display).fontSize(10).fillColor(colors.muted).text("CRISO.AI", margin, 52, { characterSpacing: 2, lineBreak: false });
+    document.font(theme.display).fontSize(38).fillColor(colors.ink).text(normalizedTitle, margin, 180, { width: contentWidth * 0.78, height: 135, ellipsis: true, lineGap: 6 });
+    document.rect(margin, 340, 56, 4).fill(accent);
+    document.font(theme.body).fontSize(13).fillColor(colors.muted).text(firstParagraph.slice(0, 360), margin, 366, { width: contentWidth * 0.6, height: 90, lineGap: 5, ellipsis: true });
+    document.font(theme.body).fontSize(9).fillColor(colors.muted).text(`${dateText}  ·  ${theme.name}`, margin, pageHeight - 56, { width: contentWidth * 0.6, height: 12, lineBreak: false });
+    document.circle(pageWidth - margin - 14, pageHeight - 62, 14).fill(accent);
+  } else if (style === "moderno") {
+    document.rect(0, 0, pageWidth, pageHeight).fill(colors.forest);
+    document.rect(540, 0, pageWidth - 540, pageHeight).fill(accent);
+    document.fillColor("#FFFFFF").fillOpacity(0.18).circle(pageWidth - 30, 50, 150).fill();
+    document.fillOpacity(1);
+    drawMotif(691, pageHeight / 2);
+    document.font(theme.display).fontSize(11).fillColor(colors.mint).text(`CRISO.AI  ·  ${theme.name.toUpperCase()}`, margin, 56, { characterSpacing: 1.2, lineBreak: false });
+    document.font(theme.display).fontSize(30).fillColor("#FFFFFF").text(normalizedTitle, margin, 170, { width: 438, height: 112, ellipsis: true, lineGap: 5 });
+    document.moveTo(margin, 291).lineTo(margin + 64, 291).lineWidth(3).strokeColor(accent).stroke();
+    document.font(theme.body).fontSize(13).fillColor(colors.mint).text(firstParagraph.slice(0, 360), margin, 314, { width: 420, height: 92, lineGap: 5, ellipsis: true });
+    document.font(theme.body).fontSize(10).fillColor(colors.mint).text(dateText, margin, pageHeight - 56, { width: 420, height: 14, lineBreak: false });
+  } else {
+    document.rect(0, 0, pageWidth, pageHeight).fill(colors.forest);
+    document.fillColor(accent).fillOpacity(0.12).circle(pageWidth - 36, 100, 210).fill();
+    document.fillColor("#FFFFFF").fillOpacity(0.10).circle(78, pageHeight - 96, 170).fill();
+    document.fillOpacity(1);
+    drawMotif(pageWidth - 150, 270);
+    for (let i = 0; i < 4; i++) document.fillColor(i % 2 ? accent : colors.mint).circle(margin + i * 24, pageHeight - 84, 8 + (i % 2) * 3).fill();
+    document.font(theme.display).fontSize(11).fillColor(colors.mint).text(`CRISO.AI  ·  ${theme.name.toUpperCase()}`, margin, 82, { characterSpacing: 1.2, lineBreak: false });
+    document.font(theme.display).fontSize(30).fillColor("#FFFFFF").text(normalizedTitle, margin, 160, { width: contentWidth - 240, height: 112, ellipsis: true, lineGap: 5 });
+    document.moveTo(margin, 271).lineTo(margin + 64, 271).lineWidth(3).strokeColor(accent).stroke();
+    document.font(theme.body).fontSize(13).fillColor(colors.mint).text(firstParagraph.slice(0, 360), margin, 294, { width: Math.min(contentWidth * 0.72, 480), height: 92, lineGap: 5, ellipsis: true });
+    document.font(theme.body).fontSize(10).fillColor(colors.mint).text(`Pesquisa preparada em ${dateText}`, margin + 112, pageHeight - 86, { width: contentWidth - 112, height: 14, lineBreak: false });
+  }
   document.restore();
 
+  const withToc = content.split(/\r?\n/).filter((line) => /^##\s+/.test(line.trim())).length >= 3;
+  const tocEntries: Array<{ text: string; page: number }> = [];
   document.addPage({ size: "A4", layout: "landscape", margin });
+  if (withToc) document.addPage({ size: "A4", layout: "landscape", margin }); // a primeira fica reservada para o sumário
   const drawRunningHeader = () => {
-    document.rect(0, 0, pageWidth, 8).fill(accent);
-    document.font(theme.display).fontSize(8).fillColor(colors.muted).text(`CRISO.AI  ·  ${theme.name.toUpperCase()}`, margin, 25, { characterSpacing: 0.7 });
-    document.moveTo(margin, 42).lineTo(pageWidth - margin, 42).lineWidth(0.6).strokeColor(colors.line).stroke();
+    if (style === "executivo") {
+      document.rect(0, 0, pageWidth, 5).fill(colors.forest);
+      document.font(theme.display).fontSize(8).fillColor(colors.muted).text("CRISO.AI", margin, 25, { characterSpacing: 1, lineBreak: false });
+      document.text(normalizedTitle.slice(0, 80), margin, 25, { width: contentWidth, align: "right", lineBreak: false });
+      document.moveTo(margin, 42).lineTo(pageWidth - margin, 42).lineWidth(0.6).strokeColor(colors.forest).stroke();
+    } else if (style === "minimalista") {
+      document.font(theme.display).fontSize(8).fillColor(colors.muted).text("CRISO.AI", margin, 25, { characterSpacing: 1.5, lineBreak: false });
+      document.circle(pageWidth - margin - 3, 28, 3).fill(accent);
+    } else if (style === "moderno") {
+      document.rect(0, 0, pageWidth, 24).fill(colors.forest);
+      document.rect(0, 0, 100, 24).fill(accent);
+      document.font(theme.display).fontSize(8).fillColor(colors.forest).text("CRISO.AI", margin, 8, { characterSpacing: 1.2, lineBreak: false });
+      document.font(theme.display).fontSize(8).fillColor(colors.mint).text(normalizedTitle.slice(0, 80), 120, 8, { width: pageWidth - 120 - margin, align: "right", lineBreak: false });
+    } else {
+      document.rect(0, 0, pageWidth, 8).fill(accent);
+      document.font(theme.display).fontSize(8).fillColor(colors.muted).text(`CRISO.AI  ·  ${theme.name.toUpperCase()}`, margin, 25, { characterSpacing: 0.7 });
+      document.moveTo(margin, 42).lineTo(pageWidth - margin, 42).lineWidth(0.6).strokeColor(colors.line).stroke();
+    }
+    document.x = margin;
     document.y = 60;
   };
   drawRunningHeader();
@@ -207,8 +305,15 @@ export async function generateDesignedReportPdf(title: string, content: string):
       // Keep the heading with room for the first paragraph/list item that follows it.
       ensureSpace(80);
       document.moveDown(0.55);
-      document.rect(margin, document.y + 2, 4, heading[1].length === 2 ? 22 : 17).fill(accent);
-      document.font(theme.display).fontSize(heading[1].length === 2 ? 17 : 12).fillColor(colors.forest).text(stripMarkdown(heading[2]), margin + 13, document.y, { width: contentWidth - 13, lineGap: 3 });
+      const major = heading[1].length === 2;
+      const hy = document.y;
+      if (style === "editorial") document.rect(margin, hy + 2, 4, major ? 22 : 17).fill(accent);
+      if (style === "moderno") document.rect(margin, hy + 1, 7, major ? 24 : 18).fill(accent);
+      const indent = style === "editorial" ? 13 : style === "moderno" ? 18 : 0;
+      document.font(theme.display).fontSize(major ? 17 : 12).fillColor(style === "minimalista" ? colors.ink : colors.forest).text(stripMarkdown(heading[2]), margin + indent, hy, { width: contentWidth - indent, lineGap: 3 });
+      if (major && style === "executivo") document.moveTo(margin, document.y + 2).lineTo(margin + contentWidth, document.y + 2).lineWidth(0.8).strokeColor(accent).stroke();
+      if (major && style === "minimalista") document.rect(margin, document.y + 3, 28, 2).fill(accent);
+      if (major) tocEntries.push({ text: stripMarkdown(heading[2]), page: document.bufferedPageRange().count - 1 });
       document.moveDown(0.5);
       index++;
       continue;
@@ -229,15 +334,36 @@ export async function generateDesignedReportPdf(title: string, content: string):
       continue;
     }
     const bullet = raw.match(/^(?:[-*]|\d+\.)\s+(.+)$/);
+    const numbered = raw.match(/^(\d+)\.\s+/);
+    const listIndent = bullet ? (numbered ? 24 : 17) : 0;
     const text = stripMarkdown(bullet?.[1] || raw);
-    const width = contentWidth - (bullet ? 18 : 0);
+    const width = contentWidth - listIndent - 1;
     document.font(theme.body).fontSize(12);
     const height = document.heightOfString(text, { width, lineGap: 3 }) + 5;
     ensureSpace(height + 2);
-    if (bullet) document.circle(margin + 5, document.y + 7, 2.2).fill(accent);
-    document.font(theme.body).fontSize(12).fillColor(colors.ink).text(text, margin + (bullet ? 17 : 0), document.y, { width, lineGap: 3, paragraphGap: 3 });
+    if (numbered) {
+      const numberY = document.y;
+      document.font(bodyBold).fontSize(12).fillColor(accent).text(`${numbered[1]}.`, margin, numberY, { width: 22, height: 14, lineBreak: false });
+      document.y = numberY;
+    } else if (bullet) document.circle(margin + 5, document.y + 7, 2.2).fill(accent);
+    document.font(theme.body).fontSize(12).fillColor(colors.ink).text(text, margin + listIndent, document.y, { width, lineGap: 3, paragraphGap: 3 });
     document.moveDown(0.45);
     index++;
+  }
+
+  if (withToc) {
+    document.switchToPage(1);
+    drawRunningHeader();
+    document.font(theme.display).fontSize(23).fillColor(colors.forest).text("Sumário", margin, 62, { width: contentWidth, height: 30, lineBreak: false });
+    const colW = (contentWidth - 48) / 2;
+    tocEntries.slice(0, 16).forEach((entry, i) => {
+      const x = margin + (i < 8 ? 0 : colW + 48);
+      const y = 130 + (i % 8) * 46;
+      document.font(theme.display).fontSize(10).fillColor(accent).text(String(i + 1).padStart(2, "0"), x, y + 2, { width: 26, height: 12, lineBreak: false });
+      document.font(theme.body).fontSize(13).fillColor(colors.ink).text(entry.text, x + 30, y, { width: colW - 66, height: 32, ellipsis: true, lineGap: 2 });
+      document.font(bodyBold).fontSize(11).fillColor(colors.muted).text(String(entry.page), x + colW - 30, y + 1, { width: 30, height: 14, align: "right", lineBreak: false });
+      document.moveTo(x + 30, y + 38).lineTo(x + colW, y + 38).lineWidth(0.4).strokeColor(colors.line).stroke();
+    });
   }
 
   const range = document.bufferedPageRange();
@@ -245,7 +371,7 @@ export async function generateDesignedReportPdf(title: string, content: string):
     document.switchToPage(range.start + page);
     if (page === 0) continue;
     document.save();
-    document.moveTo(margin, footerY).lineTo(pageWidth - margin, footerY).lineWidth(0.5).strokeColor(colors.line).stroke();
+    if (style !== "minimalista") document.moveTo(margin, footerY).lineTo(pageWidth - margin, footerY).lineWidth(0.5).strokeColor(colors.line).stroke();
     document.font(theme.body).fontSize(8).fillColor(colors.muted).text(normalizedTitle.slice(0, 70), margin, footerY + 10, { width: contentWidth * 0.72, height: 12, lineBreak: false });
     document.text(`${page} / ${range.count - 1}`, pageWidth - margin - 50, footerY + 10, { width: 50, height: 12, align: "right", lineBreak: false });
     document.restore();

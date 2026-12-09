@@ -4,9 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Download, Eye, FileText, LoaderCircle, RefreshCw } from "lucide-react";
 import { AuthGuard } from "@/components/AuthGuard";
+import { DesignPicker } from "@/components/DesignPicker";
 import { GeneratingState } from "@/components/GeneratingState";
 import { Button, Card, Input, Tabs, Textarea, Toast } from "@/components/ui";
 import { api } from "@/lib/api";
+import type { PdfDesign } from "@/lib/types";
 
 type Format = "md" | "txt" | "csv" | "json" | "pdf" | "docx" | "xlsx" | "pptx";
 type ActionRow = { action: string; status: "completed" | "failed"; createdAt: string };
@@ -59,6 +61,8 @@ function ActionsWorkspace() {
   const [content, setContent] = useState("");
   const [sources, setSources] = useState<Source[]>([]);
   const [previewUrl, setPreviewUrl] = useState("");
+  const [pick, setPick] = useState<PdfDesign>({}); // escolha no formulário (vazio = vem do texto do pedido)
+  const [design, setDesign] = useState<PdfDesign>({}); // design do PDF atual
   const [actions, setActions] = useState<ActionRow[]>([]);
   const [format, setFormat] = useState<Format>("md");
   const [manualContent, setManualContent] = useState("");
@@ -81,11 +85,11 @@ function ActionsWorkspace() {
     setPreviewUrl("");
   }
 
-  async function renderPreview(nextTitle = title, nextContent = content) {
+  async function renderPreview(nextTitle = title, nextContent = content, nextDesign: PdfDesign = design) {
     if (!nextContent.trim() || previewBusy) return;
     setPreviewBusy(true); setError(""); setNotice(""); clearPreview(); setView("preview");
     try {
-      const blob = await api.file("/actions/preview", { title: nextTitle, content: nextContent });
+      const blob = await api.file("/actions/preview", { title: nextTitle, content: nextContent, design: nextDesign });
       setPreviewUrl(URL.createObjectURL(blob));
     } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível montar a prévia PDF."); }
     finally { setPreviewBusy(false); void refresh(); }
@@ -96,13 +100,14 @@ function ActionsWorkspace() {
     setBusy(true); setPhase(0); setError(""); setNotice(""); clearPreview();
     timer.current = setTimeout(() => setPhase(1), 6000);
     try {
-      const draft = await api.post<{ title: string; content: string; sources: Source[] }>("/actions/draft", { prompt, title });
+      const draft = await api.post<{ title: string; content: string; sources: Source[]; design?: PdfDesign }>("/actions/draft", { prompt, title, ...pick });
       if (timer.current) clearTimeout(timer.current);
       setPhase(2);
       setTitle(draft.title);
       setContent(draft.content);
       setSources(draft.sources ?? []);
-      await renderPreview(draft.title, draft.content);
+      setDesign(draft.design ?? {});
+      await renderPreview(draft.title, draft.content, draft.design ?? {});
     } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível pesquisar e criar o documento."); }
     finally { if (timer.current) clearTimeout(timer.current); setBusy(false); void refresh(); }
   }
@@ -160,10 +165,11 @@ function ActionsWorkspace() {
               <label className="mt-2 block text-xs font-medium text-criso-muted">Título
                 <Input className="mt-1 px-3 py-2 text-criso-text" maxLength={140} value={title} onChange={(e) => setTitle(e.target.value)} />
               </label>
+              <DesignPicker labeled className="mt-2" value={pick} onChange={setPick} styleAuto="Pelo pedido" paletteAuto="Pelo assunto" />
               <Button variant="primary" className="mt-4 w-full" onClick={() => void createDocument()} disabled={!prompt.trim() || generating}>
                 {busy ? <LoaderCircle className="animate-spin" size={16} /> : <FileText size={16} />}{busy ? "Gerando…" : "Gerar PDF"}
               </Button>
-              <p className="mt-2 text-center text-xs text-criso-faint">PDF em A4 horizontal</p>
+              <p className="mt-2 text-center text-xs text-criso-faint">A4 horizontal · também dá para pedir no texto: “estilo executivo, azul”</p>
             </Card>
             <History actions={actions} onRefresh={() => void refresh()} />
           </div>
@@ -173,6 +179,7 @@ function ActionsWorkspace() {
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-criso-line px-3 py-2">
                 <h2 className="min-w-0 truncate text-sm font-semibold">{title}</h2>
                 <div className="flex flex-wrap items-center gap-2">
+                  <DesignPicker value={design} styleAuto="Editorial" paletteAuto="Cor do assunto" disabled={generating} onChange={(next) => { setDesign(next); void renderPreview(title, content, next); }} className="w-72" />
                   <Tabs<View> label="Visualização" value={view} onChange={setView} items={viewItems} />
                   <Button variant="primary" size="compact" onClick={downloadPreview} disabled={!previewUrl || generating}><Download size={15} />Baixar PDF</Button>
                 </div>

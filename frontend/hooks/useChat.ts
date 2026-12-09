@@ -186,10 +186,10 @@ export function useChat(store: ConversationsStore, searchEnabled: boolean) {
       append(convId, { id: replyId, role: "assistant", content: "", pdf: { status: "working", phase: 0, title: "" } });
       const timer = setTimeout(() => store.updateMessage(convId, replyId, { pdf: { status: "working", phase: 1, title: "" } }), 6000);
       try {
-        const draft = await api.post<{ title: string; content: string }>("/actions/draft", { prompt, title: "" });
+        const draft = await api.post<{ title: string; content: string; design?: Record<string, string> }>("/actions/draft", { prompt, title: "" });
         clearTimeout(timer);
         store.updateMessage(convId, replyId, { pdf: { status: "working", phase: 2, title: draft.title } });
-        const blob = await api.file("/actions/preview", { title: draft.title, content: draft.content });
+        const blob = await api.file("/actions/preview", { title: draft.title, content: draft.content, design: draft.design ?? {} });
         store.updateMessage(convId, replyId, { content: `PDF “${draft.title}” gerado.`, pdf: { status: "ready", phase: 2, title: draft.title, url: URL.createObjectURL(blob) } });
       } catch (err) {
         clearTimeout(timer);

@@ -145,3 +145,9 @@ export interface HealthInfo {
   engine?: string;
   search?: string;
 }
+
+/** Estilo e cor do PDF (o servidor valida os nomes). */
+export interface PdfDesign {
+  style?: "editorial" | "executivo" | "minimalista" | "moderno";
+  palette?: "azul" | "verde" | "vermelho" | "roxo" | "laranja" | "rosa" | "grafite";
+}
