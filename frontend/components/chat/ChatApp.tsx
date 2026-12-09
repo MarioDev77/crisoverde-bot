@@ -7,6 +7,7 @@ import { QuizDialog } from "@/components/learn/QuizDialog";
 import { useAuth } from "@/lib/auth-context";
 import { api } from "@/lib/api";
 import { useChat, type ChatAttachment, type ChatMode } from "@/hooks/useChat";
+import { looksLikePdfRequest } from "@/lib/pdfIntent";
 import { useConversations } from "@/hooks/useConversations";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useHealth } from "@/hooks/useHealth";
@@ -152,6 +153,11 @@ export function ChatApp() {
     setInput("");
     if (sendMode === "pdf" && text) {
       setMode("auto"); // geração de PDF é de uma vez só: a próxima mensagem volta ao modo normal
+      void chat.sendPdf(text);
+      return;
+    }
+    // Pedido claro de PDF ("gere um pdf sobre X"): gera o PDF na conversa, sem precisar abrir Ferramentas.
+    if (sendMode === "auto" && attachments.length === 0 && looksLikePdfRequest(text)) {
       void chat.sendPdf(text);
       return;
     }

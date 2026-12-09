@@ -178,7 +178,7 @@ export function useChat(store: ConversationsStore, searchEnabled: boolean) {
       sendingRef.current = true;
       setPdfBusy(true);
       setError(null);
-      const userMsg: UiMessage = { id: uid(), role: "user", content: `Gerar PDF: ${prompt}` };
+      const userMsg: UiMessage = { id: uid(), role: "user", content: prompt };
       const current = activeRef.current;
       const convId = current ? current.id : create(userMsg);
       if (current) append(convId, userMsg);
