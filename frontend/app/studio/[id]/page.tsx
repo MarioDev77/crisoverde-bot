@@ -1,59 +1,343 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, FilePlus2, History, LoaderCircle, Save, Search, Sparkles, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, Download, FilePlus2, FileText, ListOrdered, List, LoaderCircle, Save, Search, Trash2, Upload, Heading2, Heading3 } from "lucide-react";
 import { AuthGuard } from "@/components/AuthGuard";
-import { Badge, Button, Card, EmptyState, Input, ProgressBar, Tabs, Textarea, Toast } from "@/components/ui";
+import { GeneratingState } from "@/components/GeneratingState";
+import { Badge, Button, Input, Tabs, Textarea, Toast } from "@/components/ui";
 import { api } from "@/lib/api";
-import { highlight } from "@/lib/highlight";
 
-type Project={id:string;name:string;description:string;status:string};
-type ProjectFile={path:string;content:string;updatedAt:string};
-type ProjectMemory={id:string;category:string;content:string;source:string;createdAt:string};
-type ProjectData={project:Project;files:ProjectFile[];memories:ProjectMemory[];conversations:Array<{id:string;title:string;updatedAt:string}>};
-type ConversationOption={id:string;title:string;updatedAt:string;messageCount:number};
-type Revision={id:number;path:string;content:string;createdAt:string};
+type Project = { id: string; name: string; description: string; status: string };
+type ProjectFile = { path: string; content: string; updatedAt: string };
+type ProjectMemory = { id: string; content: string; createdAt: string };
+type ProjectData = { project: Project; files: ProjectFile[]; memories: ProjectMemory[] };
+type Revision = { id: number; path: string; content: string; createdAt: string };
+type View = "edit" | "preview";
+type Side = "notes" | "versions";
 
-function ext(path:string){return path.split(".").pop()?.toLowerCase()??"";}
-function buildPreview(source:string){
-  const policy=`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">`;
-  if(/<head(?:\s[^>]*)?>/i.test(source))return source.replace(/<head(?:\s[^>]*)?>/i,(tag)=>`${tag}${policy}`);
-  if(/<html(?:\s[^>]*)?>/i.test(source))return source.replace(/<html(?:\s[^>]*)?>/i,(tag)=>`${tag}<head>${policy}</head>`);
-  return `<!doctype html><html><head>${policy}<meta charset="utf-8"></head><body>${source}</body></html>`;
+const STEPS = ["Organizando o conteúdo", "Montando as páginas", "Finalizando o PDF"];
+const MAX_CHARS = 256_000;
+
+const docName = (path: string) => path.replace(/\.[^./]+$/, "");
+const pdfTitle = (path: string, content: string) => content.match(/^#\s+(.+)$/m)?.[1].trim().slice(0, 140) || docName(path).slice(0, 140);
+const safeFile = (value: string) => value.replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[-.]+|[-.]+$/g, "").slice(0, 80) || "documento";
+
+function StudioWorkspace() {
+  const { id } = useParams<{ id: string }>();
+  const [data, setData] = useState<ProjectData | null>(null);
+  const [selected, setSelected] = useState("");
+  const [draft, setDraft] = useState("");
+  const [view, setView] = useState<View>("edit");
+  const [side, setSide] = useState<Side>("notes");
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [phase, setPhase] = useState(0);
+  const [rendering, setRendering] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [filter, setFilter] = useState("");
+  const [note, setNote] = useState("");
+  const [revisions, setRevisions] = useState<Revision[]>([]);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const active = data?.files.find((f) => f.path === selected);
+  const dirty = !!selected && draft !== (active?.content ?? "");
+  const files = useMemo(() => (data?.files ?? []).filter((f) => f.path.toLowerCase().includes(filter.toLowerCase())), [data, filter]);
+
+  const load = useCallback(async () => {
+    try {
+      const result = await api.get<ProjectData>(`/projects/${id}`);
+      setData(result);
+      setSelected((current) => {
+        const keep = result.files.find((f) => f.path === current) ?? result.files[0];
+        setDraft(keep?.content ?? "");
+        return keep?.path ?? "";
+      });
+      setError("");
+    } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível abrir o projeto."); }
+    finally { setLoading(false); }
+  }, [id]);
+
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
+  useEffect(() => () => { timers.current.forEach(clearTimeout); }, []);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  function clearPreview() {
+    setPreviewUrl((url) => { if (url) URL.revokeObjectURL(url); return ""; });
+  }
+
+  async function saveFile(path: string, content: string) {
+    await api.put(`/projects/${id}/files`, { path, content });
+    setData((d) => {
+      if (!d) return d;
+      const now = new Date().toISOString();
+      const exists = d.files.some((f) => f.path === path);
+      const files = exists ? d.files.map((f) => (f.path === path ? { ...f, content, updatedAt: now } : f)) : [...d.files, { path, content, updatedAt: now }];
+      return { ...d, files };
+    });
+  }
+
+  async function save() {
+    if (!selected || saving || !dirty) return;
+    setSaving(true); setError(""); setNotice("");
+    try { await saveFile(selected, draft); setNotice("Documento salvo."); }
+    catch (e) { setError(e instanceof Error ? e.message : "Não foi possível salvar."); }
+    finally { setSaving(false); }
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void save(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  function open(path: string) {
+    if (path === selected) return;
+    if (dirty && !window.confirm("Descartar as alterações não salvas?")) return;
+    setSelected(path); setDraft(data?.files.find((f) => f.path === path)?.content ?? ""); setView("edit"); setNotice(""); clearPreview(); setRevisions([]);
+  }
+
+  async function createDoc(e: React.FormEvent) {
+    e.preventDefault();
+    const name = newName.trim().replace(/[\\/]+/g, "-");
+    if (!name) return;
+    if (dirty && !window.confirm("Descartar as alterações não salvas?")) return;
+    const path = `${name}.md`.slice(0, 180);
+    try {
+      await saveFile(path, `# ${name}\n\n`);
+      setNewName(""); setSelected(path); setDraft(`# ${name}\n\n`); setView("edit"); clearPreview();
+      setTimeout(() => editor.current?.focus(), 0);
+    } catch (err) { setError(err instanceof Error ? err.message : "Não foi possível criar o documento."); }
+  }
+
+  async function importText(file?: File) {
+    if (!file) return;
+    if (file.size > MAX_CHARS) { setError("O arquivo passa do limite de 256 KB."); return; }
+    try {
+      const text = await file.text();
+      const path = (/\.(md|txt)$/i.test(file.name) ? file.name : `${file.name}.md`).slice(0, 180);
+      await saveFile(path, text);
+      setSelected(path); setDraft(text); setView("edit"); clearPreview(); setNotice(`“${docName(path)}” importado.`);
+    } catch (err) { setError(err instanceof Error ? err.message : "Não foi possível importar o arquivo."); }
+  }
+
+  async function removeDoc() {
+    if (!selected || !window.confirm(`Excluir “${docName(selected)}”?`)) return;
+    try {
+      await api.del(`/projects/${id}/files/${selected.split("/").map(encodeURIComponent).join("/")}`);
+      setSelected(""); setDraft(""); clearPreview();
+      await load();
+    } catch (err) { setError(err instanceof Error ? err.message : "Não foi possível excluir o documento."); }
+  }
+
+  async function renderPdf(): Promise<string> {
+    if (!draft.trim() || rendering) return "";
+    setRendering(true); setPhase(0); setError(""); setNotice("");
+    timers.current.push(setTimeout(() => setPhase(1), 1500), setTimeout(() => setPhase(2), 4000));
+    try {
+      const blob = await api.file("/actions/preview", { title: pdfTitle(selected, draft), content: draft });
+      const url = URL.createObjectURL(blob);
+      setPreviewUrl((old) => { if (old) URL.revokeObjectURL(old); return url; });
+      return url;
+    } catch (err) { setError(err instanceof Error ? err.message : "Não foi possível montar o PDF."); return ""; }
+    finally { timers.current.forEach(clearTimeout); timers.current = []; setRendering(false); }
+  }
+
+  async function showPreview() {
+    setView("preview");
+    if (!previewUrl) await renderPdf();
+  }
+
+  async function downloadPdf() {
+    const url = previewUrl || (await renderPdf());
+    if (!url) return;
+    const link = document.createElement("a");
+    link.href = url; link.download = `${safeFile(pdfTitle(selected, draft))}.pdf`;
+    document.body.appendChild(link); link.click(); link.remove();
+  }
+
+  function format(prefix: string) {
+    const el = editor.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const lineStart = draft.lastIndexOf("\n", start - 1) + 1;
+    const next = draft.slice(0, lineStart) + prefix + draft.slice(lineStart);
+    setDraft(next); clearPreview();
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(start + prefix.length, start + prefix.length); });
+  }
+
+  async function addNote(e: React.FormEvent) {
+    e.preventDefault();
+    if (!note.trim()) return;
+    try { await api.post("/me/records", { category: "project", projectId: id, content: note }); setNote(""); await refreshNotes(); }
+    catch (err) { setError(err instanceof Error ? err.message : "Não foi possível salvar a nota."); }
+  }
+  async function refreshNotes() {
+    const result = await api.get<ProjectData>(`/projects/${id}`);
+    setData((d) => (d ? { ...d, memories: result.memories } : d));
+  }
+  async function removeNote(noteId: string) {
+    try { await api.del(`/me/records/${noteId}`); await refreshNotes(); }
+    catch (err) { setError(err instanceof Error ? err.message : "Não foi possível excluir a nota."); }
+  }
+
+  async function openVersions() {
+    setSide("versions");
+    if (!selected) return;
+    try {
+      const result = await api.get<{ revisions: Revision[] }>(`/projects/${id}/revisions?path=${encodeURIComponent(selected)}`);
+      setRevisions(result.revisions);
+    } catch (err) { setError(err instanceof Error ? err.message : "Não foi possível carregar as versões."); }
+  }
+
+  function restore(revision: Revision) {
+    if (dirty && !window.confirm("Substituir as alterações atuais por esta versão?")) return;
+    setDraft(revision.content); setView("edit"); clearPreview(); setNotice("Versão carregada. Salve para aplicá-la.");
+  }
+
+  const toolbar = [
+    { label: "Seção", icon: <Heading2 size={16} />, prefix: "## " },
+    { label: "Subseção", icon: <Heading3 size={16} />, prefix: "### " },
+    { label: "Lista", icon: <List size={16} />, prefix: "- " },
+    { label: "Lista numerada", icon: <ListOrdered size={16} />, prefix: "1. " },
+  ];
+
+  return (
+    <main className="criso-workspace flex min-h-screen flex-col bg-criso-bg text-criso-text">
+      <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-criso-line px-4 py-3">
+        <Link href="/projetos" aria-label="Voltar aos projetos" className="rounded-xl p-2 text-criso-muted hover:bg-criso-raised hover:text-criso-text"><ArrowLeft size={18} /></Link>
+        <h1 className="criso-page-title mr-auto min-w-0 truncate text-lg font-semibold">{data?.project.name ?? "Studio"}</h1>
+        {selected && <Badge variant={dirty ? "warning" : "success"}>{dirty ? "Não salvo" : "Salvo"}</Badge>}
+        <Button size="compact" onClick={() => void save()} disabled={!dirty || saving}>{saving ? <LoaderCircle size={16} className="animate-spin" /> : <Save size={16} />}Salvar</Button>
+        <Button variant="primary" size="compact" onClick={() => void downloadPdf()} disabled={!draft.trim() || rendering}><Download size={16} />Baixar PDF</Button>
+      </header>
+
+      {(error || notice) && <Toast variant={error ? "error" : "success"} className="mx-4 mt-3">{error || notice}</Toast>}
+
+      {loading ? (
+        <div className="flex flex-1 items-center justify-center text-sm text-criso-muted"><LoaderCircle className="mr-2 animate-spin" size={18} />Abrindo projeto…</div>
+      ) : data && (
+        <div className="grid min-h-0 flex-1 lg:grid-cols-[240px_minmax(0,1fr)_280px]">
+          {/* Documentos */}
+          <aside className="border-b border-criso-line p-4 lg:border-b-0 lg:border-r">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-criso-muted">Documentos</h2>
+            <form onSubmit={createDoc} className="mt-3 flex gap-1.5">
+              <Input aria-label="Nome do novo documento" className="min-w-0 flex-1 px-3 py-2 text-sm" placeholder="Novo documento" value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={120} />
+              <Button type="submit" variant="primary" size="compact" aria-label="Criar documento" title="Criar documento" disabled={!newName.trim()}><FilePlus2 size={16} /></Button>
+            </form>
+            {data.files.length > 8 && (
+              <label className="relative mt-2 block">
+                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-criso-muted" />
+                <Input aria-label="Buscar documento" className="py-2 pl-8 text-sm" placeholder="Buscar" value={filter} onChange={(e) => setFilter(e.target.value)} />
+              </label>
+            )}
+            <ul className="mt-3 max-h-60 space-y-0.5 overflow-y-auto lg:max-h-[calc(100vh-280px)]">
+              {files.map((f) => (
+                <li key={f.path}>
+                  <button onClick={() => open(f.path)} className={`w-full rounded-lg px-3 py-2 text-left ${selected === f.path ? "bg-criso-soft" : "hover:bg-criso-raised"}`}>
+                    <span className={`block truncate text-sm ${selected === f.path ? "font-semibold text-criso-text" : "text-criso-text"}`}>{docName(f.path)}</span>
+                    <span className="text-xs text-criso-faint">{new Date(f.updatedAt).toLocaleDateString("pt-BR")}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {data.files.length === 0 && <p className="mt-3 text-sm text-criso-muted">Crie seu primeiro documento acima.</p>}
+            <label className="mt-4 flex min-h-[var(--ds-target-size)] cursor-pointer items-center justify-center gap-2 rounded-[var(--ds-radius-control)] border border-dashed border-criso-line px-3 py-2 text-sm text-criso-muted hover:border-criso-accent hover:text-criso-text">
+              <Upload size={15} />Importar texto
+              <input type="file" accept=".md,.txt,text/plain,text/markdown" className="sr-only" onChange={(e) => { void importText(e.target.files?.[0]); e.currentTarget.value = ""; }} />
+            </label>
+          </aside>
+
+          {/* Editor / prévia */}
+          <section className="flex min-h-[70vh] min-w-0 flex-col">
+            {selected ? (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-criso-line px-4 py-2">
+                  <Tabs<View> label="Modo do documento" value={view} onChange={(v) => (v === "preview" ? void showPreview() : setView("edit"))} items={[{ value: "edit", label: "Editar" }, { value: "preview", label: "Prévia PDF" }]} />
+                  <div className="flex items-center gap-1">
+                    {view === "edit" && toolbar.map((t) => (
+                      <Button key={t.label} variant="quiet" size="compact" onClick={() => format(t.prefix)} aria-label={t.label} title={t.label}>{t.icon}</Button>
+                    ))}
+                    <Button variant="quiet" size="compact" onClick={() => void removeDoc()} aria-label="Excluir documento" title="Excluir documento" className="text-criso-danger hover:bg-criso-danger/10"><Trash2 size={16} /></Button>
+                  </div>
+                </div>
+                {view === "edit" ? (
+                  <div className="flex min-h-0 flex-1 flex-col">
+                    <textarea ref={editor} aria-label="Texto do documento" spellCheck value={draft} onChange={(e) => { setDraft(e.target.value); clearPreview(); }} maxLength={MAX_CHARS}
+                      className="min-h-[60vh] w-full flex-1 resize-none bg-transparent px-6 py-5 text-[15px] leading-7 text-criso-text outline-none placeholder:text-criso-faint sm:px-10" placeholder="Escreva aqui…" />
+                    <p className="border-t border-criso-line px-6 py-2 text-xs text-criso-faint">A primeira linha com “# ” vira o título da capa · “## ” cria seções · “- ” cria listas · {draft.length.toLocaleString("pt-BR")} caracteres</p>
+                  </div>
+                ) : rendering ? (
+                  <GeneratingState steps={STEPS} phase={phase} />
+                ) : previewUrl ? (
+                  <iframe title={`Prévia do PDF: ${docName(selected)}`} src={previewUrl} className="min-h-[70vh] w-full flex-1 border-0 bg-neutral-200" />
+                ) : (
+                  <div className="flex min-h-[420px] flex-1 flex-col items-center justify-center gap-3 text-center">
+                    <p className="text-sm text-criso-muted">Não foi possível montar a prévia.</p>
+                    <Button size="compact" onClick={() => void renderPdf()} disabled={!draft.trim()}>Tentar novamente</Button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-16 text-center">
+                <span className="rounded-2xl border border-criso-line bg-criso-bg p-4 text-criso-muted"><FileText size={26} strokeWidth={1.5} /></span>
+                <p className="text-sm font-medium">Nenhum documento aberto</p>
+                <p className="max-w-xs text-sm text-criso-muted">Escolha um documento na lista ou crie um novo para editar e gerar o PDF.</p>
+              </div>
+            )}
+          </section>
+
+          {/* Notas / versões */}
+          <aside className="border-t border-criso-line p-4 lg:border-l lg:border-t-0">
+            <Tabs<Side> label="Painel lateral" value={side} onChange={(v) => (v === "versions" ? void openVersions() : setSide("notes"))} items={[{ value: "notes", label: "Notas" }, { value: "versions", label: "Versões" }]} />
+            {side === "notes" ? (
+              <div className="mt-4">
+                <form onSubmit={addNote}>
+                  <Textarea className="min-h-24 text-sm" value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000} placeholder="Anotações deste projeto…" aria-label="Nova nota" />
+                  <Button type="submit" size="compact" className="mt-2" disabled={!note.trim()}>Salvar nota</Button>
+                </form>
+                <ul className="mt-4 space-y-2">
+                  {data.memories.map((m) => (
+                    <li key={m.id} className="rounded-xl border border-criso-line p-3">
+                      <p className="whitespace-pre-wrap text-sm leading-relaxed">{m.content}</p>
+                      <button onClick={() => void removeNote(m.id)} className="mt-2 text-xs text-criso-danger hover:underline">Excluir</button>
+                    </li>
+                  ))}
+                </ul>
+                {data.memories.length === 0 && <p className="mt-4 text-sm text-criso-muted">Sem notas ainda.</p>}
+              </div>
+            ) : (
+              <div className="mt-4">
+                {!selected ? <p className="text-sm text-criso-muted">Abra um documento para ver as versões.</p> : revisions.length === 0 ? <p className="text-sm text-criso-muted">Cada vez que você salva, a versão anterior fica guardada aqui (até 10).</p> : (
+                  <ul className="divide-y divide-criso-line rounded-xl border border-criso-line">
+                    {revisions.map((r) => (
+                      <li key={r.id} className="flex items-center justify-between gap-2 px-3 py-2.5">
+                        <span className="text-sm">{new Date(r.createdAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
+                        <button onClick={() => restore(r)} className="text-sm font-semibold text-criso-link hover:underline">Restaurar</button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
+    </main>
+  );
 }
 
-function StudioWorkspace(){
-  const params=useParams<{id:string}>(); const id=params.id;
-  const [data,setData]=useState<ProjectData|null>(null); const [conversations,setConversations]=useState<ConversationOption[]>([]); const [chosenConversation,setChosenConversation]=useState(""); const [revisions,setRevisions]=useState<Revision[]>([]); const [showRevisions,setShowRevisions]=useState(false); const [selected,setSelected]=useState(""); const [draft,setDraft]=useState(""); const [busy,setBusy]=useState(true); const [saving,setSaving]=useState(false); const [analyzing,setAnalyzing]=useState(false); const [importing,setImporting]=useState(false); const [analysis,setAnalysis]=useState(""); const [error,setError]=useState(""); const [notice,setNotice]=useState(""); const [tab,setTab]=useState<"editor"|"preview">("editor"); const [newPath,setNewPath]=useState(""); const [newMemory,setNewMemory]=useState(""); const [fileFilter,setFileFilter]=useState("");
-  const refresh=useCallback(async()=>{setBusy(true);try{const [result,history]=await Promise.all([api.get<ProjectData>(`/projects/${id}`),api.get<{conversations:ConversationOption[]}>("/conversations")]);setData(result);setConversations(history.conversations);const current=result.files.find(f=>f.path===selected)??result.files[0];if(current){setSelected(current.path);setDraft(current.content);}else if(!selected){setSelected("");setDraft("");}setError("");}catch(e){setError(e instanceof Error?e.message:"Não foi possível abrir o projeto.");}finally{setBusy(false);}},[id,selected]);
-  useEffect(()=>{void refresh();},[refresh]);
-  const activeFile=data?.files.find(f=>f.path===selected); const dirty=!!selected&&draft!==(activeFile?.content??"");
-  const codeTokens=useMemo(()=>highlight(draft,ext(selected)),[draft,selected]);
-  const visibleFiles=useMemo(()=>data?.files.filter(file=>file.path.toLowerCase().includes(fileFilter.toLowerCase()))??[],[data,fileFilter]);
-  async function save(){if(!selected||saving)return;setSaving(true);setError("");setNotice("");try{await api.put(`/projects/${id}/files`,{path:selected,content:draft});setNotice("Arquivo salvo no projeto.");await refresh();}catch(e){setError(e instanceof Error?e.message:"Não foi possível salvar.");}finally{setSaving(false);}}
-  async function createFile(e:React.FormEvent){e.preventDefault();const path=newPath.trim();if(!path)return;try{await api.put(`/projects/${id}/files`,{path,content:""});setNewPath("");await refresh();setSelected(path);setDraft("");}catch(e){setError(e instanceof Error?e.message:"Não foi possível criar o arquivo.");}}
-  async function deleteFile(){if(!selected||!window.confirm(`Remover ${selected} deste projeto?`))return;try{const encoded=selected.split("/").map(encodeURIComponent).join("/");await api.del(`/projects/${id}/files/${encoded}`);setSelected("");setDraft("");await refresh();}catch(e){setError(e instanceof Error?e.message:"Não foi possível remover o arquivo.");}}
-  async function addMemory(e:React.FormEvent){e.preventDefault();if(!newMemory.trim())return;try{await api.post("/me/records",{category:"project",projectId:id,content:newMemory});setNewMemory("");await refresh();setNotice("Nota salva na memória deste projeto.");}catch(e){setError(e instanceof Error?e.message:"Não foi possível salvar na memória.");}}
-  async function removeMemory(memoryId:string){try{await api.del(`/me/records/${memoryId}`);await refresh();}catch(e){setError(e instanceof Error?e.message:"Não foi possível excluir a nota.");}}
-  async function analyzeProject(){if(!data?.files.length||analyzing)return;if(dirty){setError("Salve as alterações antes de analisar; a IA lê a versão armazenada no projeto.");return;}const paths=data.files.slice(0,10).map(f=>f.path);if(!window.confirm(`Enviar até ${paths.length} arquivos deste projeto ao provedor de IA configurado? Nenhum código será executado.`))return;setAnalyzing(true);setAnalysis("");setError("");try{const result=await api.post<{reply:string;note:string}>(`/projects/${id}/analyze`,{paths});setAnalysis(`${result.reply}\n\n${result.note}`);}catch(e){setError(e instanceof Error?e.message:"Não foi possível analisar o projeto.");}finally{setAnalyzing(false);}}
-  async function exportAnalysis(){if(!analysis)return;try{await api.download("/actions/export",{format:"md",filename:`analise-${data?.project.name??"projeto"}`,content:analysis});}catch(e){setError(e instanceof Error?e.message:"Não foi possível exportar a análise.");}}
-  async function loadRevisions(){if(!selected)return;try{const data=await api.get<{revisions:Revision[]}>(`/projects/${id}/revisions?path=${encodeURIComponent(selected)}`);setRevisions(data.revisions);}catch(e){setError(e instanceof Error?e.message:"Não foi possível carregar revisões.");}}
-  function restoreRevision(revision:Revision){if(dirty&&!window.confirm("Substituir as alterações atuais pela versão histórica?"))return;setDraft(revision.content);setNotice("Versão histórica carregada. Salve para aplicá-la ao arquivo.");}
-  async function associateConversation(){if(!chosenConversation)return;try{await api.post(`/projects/${id}/conversations`,{conversationId:chosenConversation});setChosenConversation("");await refresh();}catch(e){setError(e instanceof Error?e.message:"Não foi possível associar a conversa.");}}
-  async function removeConversation(conversationId:string){try{await api.del(`/projects/${id}/conversations/${conversationId}`);await refresh();}catch(e){setError(e instanceof Error?e.message:"Não foi possível remover a conversa.");}}
-  async function importZip(file?:File){if(!file)return;if(!file.name.toLowerCase().endsWith(".zip")||file.size>8_000_000){setError("Escolha um arquivo ZIP de até 8 MB.");return;}setImporting(true);setError("");setNotice("");try{const bytes=new Uint8Array(await file.arrayBuffer());let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));const result=await api.post<{imported:number;ignored:number;note:string}>(`/projects/${id}/import`,{zipBase64:btoa(binary)});await refresh();setNotice(`${result.imported} arquivos importados; ${result.ignored} itens ignorados. ${result.note}`);}catch(e){setError(e instanceof Error?e.message:"Não foi possível importar o ZIP.");}finally{setImporting(false);}}
-
-  return <main className="criso-workspace flex min-h-screen flex-col bg-criso-bg text-criso-text"><header className="flex h-14 shrink-0 items-center gap-3 border-b border-criso-line bg-criso-panel px-4"><Link href="/projetos" aria-label="Voltar aos projetos" className="rounded-[var(--ds-radius-control)] p-2 hover:bg-criso-raised"><ArrowLeft size={18}/></Link><div className="min-w-0 flex-1"><p className="criso-page-title truncate text-sm font-semibold">{data?.project.name??"CRISO Studio"}</p><p className="text-[11px] text-criso-muted">Workspace privado</p></div><Badge variant={dirty?"warning":"success"}>{dirty?"Alterações não salvas":"Salvo"}</Badge><Button variant="secondary" size="compact" onClick={()=>void analyzeProject()} disabled={!data?.files.length||analyzing} title="Envia até 10 arquivos ao provedor de IA para análise; nenhum código será executado.">{analyzing?<LoaderCircle size={16} className="animate-spin"/>:<Sparkles size={16}/>}Analisar</Button><Button variant="primary" size="compact" onClick={()=>void save()} disabled={!dirty||saving}>{saving?<LoaderCircle size={16} className="animate-spin"/>:<Save size={16}/>}Salvar</Button></header>
-    {error&&<Toast variant="error" className="mx-4 mt-3">{error}</Toast>}{notice&&<Toast variant="success" className="mx-4 mt-3">{notice}</Toast>}
-    {busy&&!data?<div className="flex flex-1 items-center justify-center text-sm text-criso-muted"><LoaderCircle className="mr-2 animate-spin" size={18}/>Abrindo projeto…</div>:data&&<div className="grid min-h-0 flex-1 lg:grid-cols-[230px_minmax(0,1fr)_270px]">
-      <aside className="border-b border-criso-line bg-criso-panel p-3 lg:border-b-0 lg:border-r"><div className="flex items-center justify-between px-2 py-2"><h2 className="text-xs font-semibold uppercase tracking-wide text-criso-muted">Arquivos</h2></div><ProgressBar value={data.files.length} max={100} label={`${data.files.length}/100 arquivos`} className="px-2 pb-3"/><form onSubmit={createFile} className="flex gap-1.5 px-1 pb-2"><Input aria-label="Caminho do novo arquivo" className="min-w-0 flex-1 px-2 py-1.5 text-sm" placeholder="src/index.ts" value={newPath} onChange={e=>setNewPath(e.target.value)} maxLength={180}/><Button type="submit" variant="quiet" size="compact" aria-label="Criar arquivo" title="Criar arquivo" disabled={!newPath.trim()}><FilePlus2 size={16}/></Button></form><label className="mb-2 flex min-h-[var(--ds-target-size)] cursor-pointer items-center justify-center gap-2 rounded-[var(--ds-radius-control)] border border-criso-line px-3 py-2 text-sm text-criso-muted hover:bg-criso-raised">{importing?<LoaderCircle size={14} className="animate-spin"/>:<Upload size={14}/>}Importar projeto ZIP<input type="file" accept=".zip,application/zip" className="sr-only" disabled={importing} onChange={e=>{void importZip(e.target.files?.[0]);e.currentTarget.value="";}}/></label><p className="mb-2 px-1 text-[10px] leading-relaxed text-criso-faint">Até 8 MB compactado; texto até 2 MB. Segredos e binários são ignorados. Nenhum código é executado.</p><label className="relative mb-2 block"><Search size={13} className="absolute left-2 top-1/2 -translate-y-1/2 text-criso-muted"/><Input aria-label="Buscar arquivo" className="pl-7 pr-2" value={fileFilter} onChange={e=>setFileFilter(e.target.value)} placeholder="Buscar arquivo"/></label><ul className="max-h-56 space-y-0.5 overflow-y-auto lg:max-h-[calc(100vh-260px)]">{visibleFiles.map(file=><li key={file.path}><button onClick={()=>{if(dirty&&!window.confirm("Descartar as alterações não salvas?"))return;setSelected(file.path);setDraft(file.content);setNotice("");}} className={`w-full truncate rounded-lg px-3 py-2 text-left text-sm ${selected===file.path?"bg-criso-soft text-criso-text":"text-criso-muted hover:bg-criso-raised"}`}>{file.path}</button></li>)}</ul>{!data.files.length&&<EmptyState title="Crie um arquivo ou importe um ZIP." className="py-4"/>}</aside>
-      <section className="flex min-h-[65vh] min-w-0 flex-col"><div className="flex min-h-11 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-criso-line px-3 py-1.5"><div className="flex min-w-0 items-center"><span className="truncate px-2 text-xs text-criso-muted">{selected||"Novo arquivo"}</span></div><div className="flex items-center gap-1">{selected&&<Button variant="quiet" size="compact" onClick={()=>{setShowRevisions(v=>!v);void loadRevisions();}}><History size={14}/>Histórico</Button>}{selected.toLowerCase().endsWith(".html")&&<Tabs label="Visualização do arquivo" value={tab} items={[{value:"editor",label:"Editar"},{value:"preview",label:"Prévia"}]} onChange={setTab} />}{selected&&<Button variant="quiet" size="compact" onClick={()=>void deleteFile()} aria-label="Excluir arquivo" title="Excluir arquivo" className="text-criso-danger hover:bg-criso-danger/10"><Trash2 size={15}/></Button>}</div></div>
-        {analysis&&<Card className="max-h-[35vh] overflow-auto border-b p-4 shadow-none"><div className="flex items-center justify-between"><h2 className="text-sm font-semibold">Análise do projeto</h2><Button variant="quiet" size="compact" onClick={()=>void exportAnalysis()}>Exportar relatório</Button></div><pre className="mt-2 whitespace-pre-wrap font-sans text-sm leading-relaxed">{analysis}</pre></Card>}{showRevisions&&<div className="max-h-44 overflow-auto border-b border-criso-line bg-criso-panel p-3"><p className="mb-2 text-xs font-semibold">Versões anteriores de {selected}</p>{revisions.map(revision=><Button variant="quiet" size="compact" key={revision.id} onClick={()=>restoreRevision(revision)} className="flex w-full justify-between gap-3 rounded-lg px-2 py-2 text-left text-xs"><span>{new Date(revision.createdAt).toLocaleString("pt-BR")}</span><span className="text-criso-link">Restaurar</span></Button>)}{!revisions.length&&<p className="text-xs text-criso-muted">Ainda não há versões anteriores salvas.</p>}</div>}{selected?(tab==="preview"&&selected.toLowerCase().endsWith(".html")?<iframe title="Prévia isolada do projeto" sandbox="allow-scripts" referrerPolicy="no-referrer" className="min-h-[65vh] flex-1 bg-white" srcDoc={buildPreview(draft)}/>:<div className="grid min-h-0 flex-1 grid-cols-2"><label className="sr-only" htmlFor="studio-code">Editor de código</label><textarea id="studio-code" spellCheck={false} value={draft} onChange={e=>setDraft(e.target.value)} className="min-h-[65vh] w-full resize-none border-r border-criso-line bg-criso-bg p-4 font-mono text-base leading-6 outline-none" aria-label="Editor de código"/><pre aria-label="Visualização do realce de sintaxe" className="min-h-[65vh] overflow-auto bg-criso-panel p-4 font-mono text-base leading-6"><code>{codeTokens.map((token,i)=><span key={i} className={{kw:"text-purple-600",str:"text-green-700",num:"text-amber-700",com:"text-criso-muted",fn:"text-blue-600",plain:""}[token.k]}>{token.v}</span>)}</code></pre></div>):<EmptyState title="Escolha ou crie um arquivo para editar." className="flex-1"/>}
-      </section>
-      <Card as="aside" className="border-t p-4 shadow-none lg:border-l lg:border-t-0"><h2 className="font-semibold">Memória do projeto</h2><p className="mt-1 text-xs leading-relaxed text-criso-muted">Decisões e pendências que você escolheu guardar para este projeto.</p><form onSubmit={addMemory} className="mt-3"><Textarea className="min-h-24" value={newMemory} onChange={e=>setNewMemory(e.target.value)} maxLength={2000} placeholder="Ex.: usar PostgreSQL para autenticação"/><Button type="submit" variant="primary" size="compact" className="mt-2" disabled={!newMemory.trim()}>Salvar nota</Button></form><ul className="mt-4 space-y-2">{data.memories.map(m=><li key={m.id} className="criso-card p-3 shadow-none"><p className="whitespace-pre-wrap text-xs leading-relaxed">{m.content}</p><div className="mt-2 flex justify-between text-[10px] text-criso-muted"><span>{m.source==="user"?"Registrado por você":"Origem: conversa"}</span><Button variant="quiet" size="compact" onClick={()=>void removeMemory(m.id)} className="text-criso-danger">Excluir</Button></div></li>)}{!data.memories.length&&<li><EmptyState title="Nenhuma nota salva neste projeto." className="py-3"/></li>}</ul><div className="mt-5 border-t border-criso-line pt-4"><h3 className="text-sm font-semibold">Conversas do projeto</h3><div className="mt-2 flex gap-1.5"><select aria-label="Selecionar conversa para associar" className="min-w-0 flex-1 rounded-[var(--ds-radius-control)] border border-criso-line bg-criso-bg px-2 py-2 text-base" value={chosenConversation} onChange={e=>setChosenConversation(e.target.value)}><option value="">Selecionar conversa</option>{conversations.filter(c=>!data.conversations.some(link=>link.id===c.id)).map(c=><option key={c.id} value={c.id}>{c.title}</option>)}</select><Button variant="secondary" size="compact" onClick={()=>void associateConversation()} disabled={!chosenConversation}>Vincular</Button></div><ul className="mt-2 space-y-1">{data.conversations.map(c=><li key={c.id} className="flex items-center justify-between gap-2 rounded-lg bg-criso-bg px-2.5 py-2 text-xs"><span className="truncate">{c.title}</span><Button variant="quiet" size="compact" onClick={()=>void removeConversation(c.id)} aria-label="Desvincular conversa" title="Desvincular conversa" className="shrink-0 text-criso-danger">×</Button></li>)}</ul>{!data.conversations.length&&<EmptyState title="Nenhuma conversa vinculada." className="mt-2 py-2"/>}</div><p className="mt-4 border-t border-criso-line pt-3 text-[11px] leading-relaxed text-criso-muted">Limites atuais: 100 arquivos, 256 KB por arquivo e 2 MB por projeto. A prévia HTML é isolada e não pode acessar cookies, APIs nem a origem da aplicação.</p></Card>
-    </div>}</main>;
-}
-
-export default function StudioPage(){return <AuthGuard dark><StudioWorkspace/></AuthGuard>;}
+export default function StudioPage() { return <AuthGuard dark><StudioWorkspace /></AuthGuard>; }

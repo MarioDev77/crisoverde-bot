@@ -350,5 +350,12 @@ html {
 }
 
 /* Central de Ações: halo suave atrás do mascote durante a geração */
-.criso-gen-halo { position: relative; display: grid; place-items: center; width: 148px; height: 148px; border-radius: 9999px; background: radial-gradient(closest-side, rgb(var(--c-accent) / .16), transparent); animation: criso-gen-breathe 2.4s ease-in-out infinite; }
+.criso-gen-halo { position: relative; display: grid; place-items: center; width: 120px; height: 120px; border-radius: 9999px; background: radial-gradient(closest-side, rgb(var(--c-accent) / .16), transparent); animation: criso-gen-breathe 2.4s ease-in-out infinite; }
 @keyframes criso-gen-breathe { 0%, 100% { transform: scale(.96); opacity: .85; } 50% { transform: scale(1.04); opacity: 1; } }
+
+/* Modo compacto (Central de Ações): controles menores em telas com mouse; toque mantém o alvo padrão */
+@media (pointer: fine) {
+  .criso-workspace.criso-compact button { min-height: 2.25rem; }
+  .criso-workspace.criso-compact [role="tab"] { min-height: 2rem; }
+  .criso-workspace.criso-compact :is(input, textarea, select) { font-size: .875rem; }
+}
