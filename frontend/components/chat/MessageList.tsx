@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, ArrowDown, Check, Copy, ExternalLink, RotateCw, Square, ThumbsDown, ThumbsUp } from "lucide-react";
+import { ArrowDown, Check, Copy, ExternalLink, RotateCw, Square, ThumbsDown, ThumbsUp } from "lucide-react";
 import { MessageText } from "@/components/MessageText";
 import type { UiMessage } from "@/lib/types";
 import type { ChatError } from "@/hooks/useChat";
@@ -116,7 +116,7 @@ export function MessageList({ messages, conversationId, busy, searching, error, 
 
           {error && (
             <div role="alert" className="flex items-start gap-3 rounded-xl border border-criso-danger/30 bg-criso-danger/5 px-4 py-3">
-              <AlertCircle size={18} className="mt-0.5 shrink-0 text-criso-danger" aria-hidden="true" />
+              <Mascot size={34} decorative mood="oops" className="shrink-0" />
               <div className="min-w-0 flex-1">
                 <p className="text-sm">{error.message}</p>
                 {error.code && <p className="mt-0.5 text-[11px] text-criso-faint">código: {error.code}</p>}
@@ -194,7 +194,7 @@ function Message({
   if (m.pdf) {
     return (
       <div className="flex gap-3.5">
-        <Mascot size={28} decorative mood={m.pdf.status === "ready" ? "happy" : "idle"} className="mt-0.5 shrink-0" />
+        <Mascot size={28} decorative mood={m.pdf.status === "ready" ? "happy" : m.pdf.status === "error" ? "oops" : "idle"} className="mt-0.5 shrink-0" />
         <div className="min-w-0 flex-1"><PdfCard pdf={m.pdf} open={openPdfId === m.id} onOpen={() => onOpenPdf(m.id)} /></div>
       </div>
     );

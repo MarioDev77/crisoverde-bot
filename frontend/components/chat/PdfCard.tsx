@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle, Download, FileText } from "lucide-react";
+import { Download, FileText } from "lucide-react";
 import type { PdfArtifact } from "@/lib/types";
 import { Mascot } from "./Mascot";
 import { FuturisticLoader } from "@/components/FuturisticLoader";
@@ -30,7 +30,7 @@ export function PdfCard({ pdf, open, onOpen }: { pdf: PdfArtifact; open: boolean
   if (pdf.status === "error") {
     return (
       <div role="alert" className="flex max-w-md items-start gap-3 rounded-xl border border-criso-danger/30 bg-criso-danger/5 px-4 py-3">
-        <AlertCircle size={18} className="mt-0.5 shrink-0 text-criso-danger" aria-hidden="true" />
+        <Mascot size={34} decorative mood="oops" className="shrink-0" />
         <div className="min-w-0">
           <p className="text-sm font-medium">Não consegui gerar o PDF</p>
           <p className="mt-0.5 text-sm text-criso-muted">{pdf.error}</p>

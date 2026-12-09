@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from "react";
 import { FuturisticLoader } from "@/components/FuturisticLoader";
+import { mascotSignal } from "@/lib/mascotInteraction";
 import { FileText, Image as ImageIcon, Mic, Paperclip, Send, Square, X } from "lucide-react";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import type { ChatAttachment, ChatMode } from "@/hooks/useChat";
@@ -85,6 +86,7 @@ export function Composer({ value, onChange, onSend, onStop, busy, locked, max, i
   function send() {
     if ((value.trim() || files.length) && !locked) {
       voice.abort();
+      mascotSignal("send");
       onSend(files, mode);
       setFiles([]);
       setFileError("");
@@ -125,6 +127,7 @@ export function Composer({ value, onChange, onSend, onStop, busy, locked, max, i
             value={value}
             onChange={(e) => {
               if (recording) voice.abort();
+              mascotSignal("typing");
               onChange(e.target.value.slice(0, max));
             }}
             onKeyDown={keyDown}

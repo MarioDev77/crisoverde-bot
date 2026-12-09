@@ -464,3 +464,58 @@ html {
 .criso-gen-ring--b { inset: 10px; border-style: dotted; border-color: rgb(var(--c-accent) / .4); animation-duration: 9s; animation-direction: reverse; }
 .criso-gen-scan { position: absolute; left: 12%; right: 12%; height: 2px; border-radius: 2px; background: linear-gradient(90deg, transparent, rgb(var(--c-accent)), transparent); box-shadow: 0 0 10px rgb(var(--c-accent) / .8); animation: criso-gen-scan 2.4s ease-in-out infinite; pointer-events: none; }
 @keyframes criso-gen-scan { 0%, 100% { top: 14%; opacity: 0; } 15%, 85% { opacity: 1; } 50% { top: 86%; } }
+
+/* ───────── Mascote interativo ───────── */
+.criso-mascot--ix { overflow: visible; cursor: pointer; transform-origin: 50% 80%; transition: transform .25s ease-out; -webkit-tap-highlight-color: transparent; }
+.criso-m-eyes { transition: transform .12s ease-out; }
+.criso-m-phone { transition: fill .2s, filter .2s; }
+.criso-m-closed, .criso-m-zs { display: none; }
+
+/* escutando enquanto a pessoa digita */
+.criso-mascot--listen { transform: rotate(-6deg) translateY(2%); }
+.criso-mascot--listen .criso-m-phone { fill: #4ADE80; filter: drop-shadow(0 0 4px #22C55E); }
+
+/* aceno ao enviar */
+.criso-mascot--nod { animation: criso-nod .6s ease-out; }
+@keyframes criso-nod {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  30% { transform: translateY(9%) rotate(0) scale(1.03, .96); }
+  60% { transform: translateY(-4%) rotate(0); }
+}
+
+/* clique: pulo; a cada 3 cliques, um giro completo */
+.criso-mascot--hop { animation: criso-happy-hop .8s cubic-bezier(.3,.7,.3,1) both; }
+.criso-mascot--spin { animation: criso-click-spin .85s ease-in-out both; }
+@keyframes criso-click-spin {
+  0%   { transform: perspective(260px) translateY(0) rotateY(0); }
+  35%  { transform: perspective(260px) translateY(-12%) rotateY(180deg); }
+  100% { transform: perspective(260px) translateY(0) rotateY(360deg); }
+}
+
+/* cochilo por inatividade */
+.criso-mascot--sleep .criso-m-eyes { display: none; }
+.criso-mascot--sleep .criso-m-closed { display: inline; }
+.criso-mascot--sleep .criso-m-zs { display: inline; }
+.criso-m-z { transform-box: fill-box; transform-origin: center; opacity: 0; animation: criso-z-float 3.2s ease-in-out infinite; }
+.criso-m-z--2 { animation-delay: 1.4s; }
+@keyframes criso-z-float {
+  0%   { opacity: 0; transform: translate(0, 6px) scale(.6); }
+  30%  { opacity: 1; }
+  100% { opacity: 0; transform: translate(6px, -12px) scale(1.1); }
+}
+
+/* erro: balançadinha de "não" e gota de suor */
+.criso-mascot--oops { overflow: visible; transform-origin: 50% 80%; animation: criso-oops-shake .7s ease-in-out both; }
+@keyframes criso-oops-shake {
+  0%, 100% { transform: rotate(0); }
+  20% { transform: rotate(-7deg); }
+  40% { transform: rotate(6deg); }
+  60% { transform: rotate(-4deg); }
+  80% { transform: rotate(2deg); }
+}
+.criso-mascot-drop { transform-box: fill-box; transform-origin: center top; animation: criso-drop 1.8s ease-in infinite; }
+@keyframes criso-drop {
+  0%, 15% { opacity: 0; transform: translateY(-4px) scale(.6); }
+  35% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(10px) scale(1); }
+}

@@ -107,7 +107,7 @@ export function Sidebar(p: Props) {
       >
         {/* Marca */}
         <div className={`flex h-14 shrink-0 items-center gap-2.5 px-4 ${rail}`}>
-          <Mascot size={32} decorative className="shrink-0" />
+          <Mascot size={32} decorative interactive className="shrink-0" />
           <div className={`min-w-0 flex-1 ${hide}`}>
             <p className="truncate text-[17px] font-semibold leading-none tracking-tight">CRISO.AI</p>
             <p className="mt-1 truncate text-[11.5px] leading-none text-criso-muted">Crisoverde Digital</p>

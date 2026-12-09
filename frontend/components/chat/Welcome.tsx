@@ -8,7 +8,7 @@ import { Mascot } from "./Mascot";
 export function Welcome({ onOpenLearn }: { onOpenLearn: () => void }) {
   return (
     <div className="animate-criso-in mx-auto flex w-full max-w-2xl flex-col items-center px-6 pb-8 text-center">
-      <Mascot size={68} />
+      <Mascot size={68} interactive />
       <h1 className="mt-6 text-[1.75rem] font-semibold leading-tight tracking-tight sm:text-4xl">
         Olá, eu sou a <span className="text-criso-link">CRISO.AI</span>.
       </h1>

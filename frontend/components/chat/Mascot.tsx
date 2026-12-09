@@ -1,3 +1,8 @@
+"use client";
+
+import { useEffect, useRef, type Ref } from "react";
+import { registerMascot } from "@/lib/mascotInteraction";
+
 /**
  * Logotipo/mascote da CRISO.AI: robô de corpo claro com visor escuro, olhos verdes e um broto.
  * SVG puro com cores fixas da marca (funciona igual nos temas claro e escuro), sem imagem externa.
@@ -8,8 +13,11 @@
  *   volta por cima (aparece a parte de trás dele), olha ao redor e solta interrogações na frente.
  *   Tudo acontece dentro da própria caixa do ícone, sem mexer no layout.
  * - `mood="happy"` (entrega): pulinho, olhos sorridentes, bochechas e brilhinhos.
+ * - `mood="oops"` (erro): sobrancelhas preocupadas, gota de suor e uma balançadinha de "não".
+ * - `interactive`: os olhos seguem o cursor, ele inclina a cabeça enquanto a pessoa digita, acena ao
+ *   enviar, pula ao clicar (no 3º clique dá um giro) e cochila depois de um tempo sem ninguém mexer.
  */
-export type MascotMood = "idle" | "happy";
+export type MascotMood = "idle" | "happy" | "oops";
 
 function Sprout({ animated }: { animated: boolean }) {
   return (
@@ -24,8 +32,8 @@ function Sprout({ animated }: { animated: boolean }) {
 function Headphones() {
   return (
     <>
-      <rect x="11" y="58" width="11" height="24" rx="5.5" fill="#16A34A" />
-      <rect x="98" y="58" width="11" height="24" rx="5.5" fill="#16A34A" />
+      <rect className="criso-m-phone" x="11" y="58" width="11" height="24" rx="5.5" fill="#16A34A" />
+      <rect className="criso-m-phone" x="98" y="58" width="11" height="24" rx="5.5" fill="#16A34A" />
     </>
   );
 }
@@ -41,7 +49,7 @@ function Spark({ x, y, delay }: { x: number; y: number; delay: string }) {
   );
 }
 
-function FrontFace({ animated, mood }: { animated: boolean; mood: MascotMood }) {
+function FrontFace({ animated, mood, interactive = false, eyesRef }: { animated: boolean; mood: MascotMood; interactive?: boolean; eyesRef?: Ref<SVGGElement> }) {
   const happy = mood === "happy";
   return (
     <>
@@ -61,11 +69,36 @@ function FrontFace({ animated, mood }: { animated: boolean; mood: MascotMood }) 
           <circle cx="37.5" cy="79" r="3.2" fill="#22C55E" opacity=".35" />
           <circle cx="82.5" cy="79" r="3.2" fill="#22C55E" opacity=".35" />
         </>
+      ) : mood === "oops" ? (
+        <>
+          {/* olhos preocupados, sobrancelhas inclinadas e boca ondulada */}
+          <circle cx="47" cy="70" r="5.5" fill="#22C55E" />
+          <circle cx="73" cy="70" r="5.5" fill="#22C55E" />
+          <path d="M39 59 L54 63.5" stroke="#22C55E" strokeWidth="3" strokeLinecap="round" />
+          <path d="M81 59 L66 63.5" stroke="#22C55E" strokeWidth="3" strokeLinecap="round" />
+          <path d="M51 83 Q55.5 79 60 83 T69 83" stroke="#22C55E" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+          <path className="criso-mascot-drop" d="M97 44 Q102 52 97 57.5 Q92 52 97 44Z" fill="#7DD3FC" />
+        </>
       ) : (
-        <g className={animated ? "criso-mascot-look" : ""}>
-          <circle className={animated ? "criso-mascot-eye" : ""} cx="47" cy="69" r="6.5" fill="#22C55E" />
-          <circle className={animated ? "criso-mascot-eye" : ""} cx="73" cy="69" r="6.5" fill="#22C55E" />
-        </g>
+        <>
+          <g ref={eyesRef} className={`criso-m-eyes ${animated ? "criso-mascot-look" : ""}`}>
+            <circle className={animated ? "criso-mascot-eye" : ""} cx="47" cy="69" r="6.5" fill="#22C55E" />
+            <circle className={animated ? "criso-mascot-eye" : ""} cx="73" cy="69" r="6.5" fill="#22C55E" />
+          </g>
+          {interactive && (
+            <>
+              {/* cochilando: olhos fechados e "z" subindo */}
+              <g className="criso-m-closed" aria-hidden="true">
+                <path d="M40 70 Q47 76 54 70" stroke="#22C55E" strokeWidth="3.5" strokeLinecap="round" fill="none" />
+                <path d="M66 70 Q73 76 80 70" stroke="#22C55E" strokeWidth="3.5" strokeLinecap="round" fill="none" />
+              </g>
+              <g className="criso-m-zs" aria-hidden="true" fontFamily="ui-sans-serif, system-ui, sans-serif" fontWeight="800">
+                <text className="criso-m-z criso-m-z--1" x="92" y="44" fontSize="16" fill="#22C55E">z</text>
+                <text className="criso-m-z criso-m-z--2" x="101" y="30" fontSize="21" fill="#4ADE80">Z</text>
+              </g>
+            </>
+          )}
+        </>
       )}
       {/* brilho do visor */}
       <path d="M38 56 C44 51 54 50 60 50" stroke="#fff" strokeOpacity="0.18" strokeWidth="2.5" strokeLinecap="round" fill="none" />
@@ -112,6 +145,7 @@ export function Mascot({
   decorative = false,
   animated = false,
   mood = "idle",
+  interactive = false,
 }: {
   size?: number;
   className?: string;
@@ -121,7 +155,31 @@ export function Mascot({
   animated?: boolean;
   /** "happy": carinha de entrega (pulinho, olhos sorridentes e brilhinhos). */
   mood?: MascotMood;
+  /** Reage à pessoa: olhos seguem o cursor, escuta enquanto digita, acena ao enviar, pula ao clicar, cochila. */
+  interactive?: boolean;
 }) {
+  const svgRef = useRef<SVGSVGElement>(null);
+  const eyesRef = useRef<SVGGElement>(null);
+  const clicks = useRef(0);
+  const clickTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => {
+    if (!interactive || animated || !svgRef.current) return;
+    return registerMascot(svgRef.current, eyesRef.current);
+  }, [interactive, animated, mood]);
+
+  function poke() {
+    const el = svgRef.current;
+    if (!el) return;
+    clicks.current += 1;
+    const spin = clicks.current % 3 === 0;
+    el.classList.remove("criso-mascot--hop", "criso-mascot--spin", "criso-mascot--sleep");
+    void el.getBoundingClientRect();
+    el.classList.add(spin ? "criso-mascot--spin" : "criso-mascot--hop");
+    clearTimeout(clickTimer.current);
+    clickTimer.current = setTimeout(() => el.classList.remove("criso-mascot--hop", "criso-mascot--spin"), 900);
+  }
+
   const a11y = decorative ? { "aria-hidden": true as const } : { role: "img" as const, "aria-label": "CRISO.AI" };
 
   if (animated) {
@@ -145,13 +203,15 @@ export function Mascot({
 
   return (
     <svg
+      ref={svgRef}
       viewBox="0 0 120 120"
       width={size}
       height={size}
-      className={`${className} ${mood === "happy" ? "criso-mascot--happy" : ""}`}
+      className={`${className} ${mood === "happy" ? "criso-mascot--happy" : ""} ${mood === "oops" ? "criso-mascot--oops" : ""} ${interactive ? "criso-mascot--ix" : ""}`}
+      onClick={interactive ? poke : undefined}
       {...a11y}
     >
-      <FrontFace animated={false} mood={mood} />
+      <FrontFace animated={false} mood={mood} interactive={interactive} eyesRef={eyesRef} />
     </svg>
   );
 }

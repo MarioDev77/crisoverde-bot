@@ -1,6 +1,7 @@
 "use client";
 
-import { AlertCircle, Download, ExternalLink, X } from "lucide-react";
+import { Download, ExternalLink, X } from "lucide-react";
+import { Mascot } from "./Mascot";
 import { GeneratingState } from "@/components/GeneratingState";
 import type { PdfArtifact } from "@/lib/types";
 import { PDF_STEPS, pdfFileName } from "./PdfCard";
@@ -28,7 +29,7 @@ export function PdfPanel({ pdf, onClose }: { pdf: PdfArtifact; onClose: () => vo
           <GeneratingState steps={PDF_STEPS} phase={pdf.phase} />
         ) : pdf.status === "error" ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-8 text-center">
-            <AlertCircle size={22} className="text-criso-danger" aria-hidden="true" />
+            <Mascot size={64} decorative mood="oops" />
             <p className="text-sm font-medium">Não consegui gerar o PDF</p>
             <p className="max-w-sm text-sm text-criso-muted">{pdf.error}</p>
           </div>

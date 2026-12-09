@@ -45,7 +45,7 @@ export function RightPanel({ health, onOpenMemory, onPick, onClose, className = 
       className={`criso-scroll flex w-full flex-col overflow-y-auto rounded-2xl border border-criso-line bg-criso-panel xl:w-80 ${className}`}
     >
       <div className="flex items-center gap-3 border-b border-criso-line p-4">
-        <Mascot size={52} className="shrink-0" />
+        <Mascot size={52} interactive className="shrink-0" />
         <div className="min-w-0 flex-1">
           <p className="text-lg font-semibold leading-none">CRISO.AI</p>
           <p className="mt-1.5 flex items-center gap-1.5 text-xs">
