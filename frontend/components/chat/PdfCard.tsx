@@ -3,6 +3,7 @@
 import { AlertCircle, Download, FileText } from "lucide-react";
 import type { PdfArtifact } from "@/lib/types";
 import { Mascot } from "./Mascot";
+import { FuturisticLoader } from "@/components/FuturisticLoader";
 
 export const PDF_STEPS = ["Pesquisando fontes", "Redigindo o conteúdo", "Montando o PDF"];
 export const pdfFileName = (title: string) => (title.replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[-.]+|[-.]+$/g, "").slice(0, 80) || "documento-crisoverde") + ".pdf";
@@ -17,10 +18,11 @@ export function PdfCard({ pdf, open, onOpen }: { pdf: PdfArtifact; open: boolean
           <span className="block text-sm font-semibold">{PDF_STEPS[pdf.phase]}…</span>
           <span className="mt-2 flex gap-1.5" aria-hidden="true">
             {PDF_STEPS.map((step, i) => (
-              <span key={step} className={`h-1 flex-1 rounded-full ${i <= pdf.phase ? "bg-criso-accent" : "bg-criso-line"} ${i === pdf.phase ? "animate-pulse" : ""}`} />
+              <span key={step} className={`h-1 flex-1 rounded-full ${i < pdf.phase ? "bg-criso-accent" : i === pdf.phase ? "" : "bg-criso-line"} ${i === pdf.phase ? "criso-energy" : ""}`} />
             ))}
           </span>
         </span>
+        <FuturisticLoader variant="build" size={24} className="shrink-0" />
       </button>
     );
   }

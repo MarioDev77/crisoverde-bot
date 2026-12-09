@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
-import { Bookmark, BookmarkCheck, Loader2, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { FuturisticLoader } from "@/components/FuturisticLoader";
+import { Bookmark, BookmarkCheck, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useDismiss } from "@/hooks/useDismiss";
 import { dayGroup, formatWhen, type DayGroup } from "@/lib/format";
 import type { Conversation } from "@/lib/types";
@@ -102,7 +103,7 @@ export function ConversationList({
             page ? "px-4 py-3 pr-12" : "h-9 px-3 pr-9"
           } ${active ? "bg-criso-soft text-criso-text" : "text-criso-text/90 hover:bg-criso-raised"}`}
         >
-          {pendingId === c.id && <Loader2 size={14} className="shrink-0 animate-spin text-criso-accent" aria-label="Respondendo" />}
+          {pendingId === c.id && <span role="img" aria-label="Respondendo" className="shrink-0"><FuturisticLoader variant="think" size={16} /></span>}
           <span className="min-w-0 flex-1">
             <span className={`block truncate ${page ? "text-[15px]" : "text-sm"} ${active ? "font-medium" : ""}`}>{c.title}</span>
             {page && <span className="mt-0.5 block text-[13px] text-criso-muted">{formatWhen(c.updatedAt, now)}</span>}

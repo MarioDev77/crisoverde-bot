@@ -8,6 +8,7 @@ import type { ChatError } from "@/hooks/useChat";
 import { Mascot } from "./Mascot";
 import { TypedMessage } from "./TypedMessage";
 import { PdfCard } from "./PdfCard";
+import { FuturisticLoader } from "@/components/FuturisticLoader";
 
 interface Props {
   messages: UiMessage[];
@@ -100,8 +101,8 @@ export function MessageList({ messages, conversationId, busy, searching, error, 
               <Mascot size={28} decorative animated className="shrink-0" />
               <span className="sr-only">A CRISO.AI está respondendo</span>
               <div className="flex items-center gap-2.5 text-sm text-criso-muted" aria-hidden="true">
-                <ThinkingGlyph searching={searching} />
-                {searching ? "Pesquisando na internet…" : "Pensando…"}
+                <FuturisticLoader variant={searching ? "search" : "think"} size={26} />
+                <ThinkingLabel searching={searching} />
               </div>
               <button
                 onClick={onStop}
@@ -193,7 +194,7 @@ function Message({
   if (m.pdf) {
     return (
       <div className="flex gap-3.5">
-        <Mascot size={28} decorative className="mt-0.5 shrink-0" />
+        <Mascot size={28} decorative mood={m.pdf.status === "ready" ? "happy" : "idle"} className="mt-0.5 shrink-0" />
         <div className="min-w-0 flex-1"><PdfCard pdf={m.pdf} open={openPdfId === m.id} onOpen={() => onOpenPdf(m.id)} /></div>
       </div>
     );
@@ -201,7 +202,7 @@ function Message({
 
   return (
     <div className="group flex gap-3.5">
-      <Mascot size={28} decorative className="mt-0.5 shrink-0" />
+      <Mascot size={28} decorative mood={typing ? "happy" : "idle"} className="mt-0.5 shrink-0" />
       <div className="min-w-0 flex-1">
         <div className="text-[15.5px] leading-[1.75]">
           {typing ? (
@@ -287,27 +288,17 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function ThinkingGlyph({ searching }: { searching: boolean }) {
-  return (
-    <svg className={`criso-thinking-glyph ${searching ? "criso-thinking-glyph--search" : ""}`} viewBox="0 0 28 24" width="28" height="24" fill="none">
-      {searching ? (
-        <>
-          <circle className="criso-glyph-orbit" cx="11" cy="10" r="7" />
-          <path className="criso-glyph-handle" d="m16.2 15.2 5 5" />
-          <path className="criso-glyph-scan" d="M4 10h14" />
-          <circle className="criso-glyph-node criso-glyph-node--one" cx="7" cy="10" r="1.5" />
-          <circle className="criso-glyph-node criso-glyph-node--two" cx="11" cy="10" r="1.5" />
-          <circle className="criso-glyph-node criso-glyph-node--three" cx="15" cy="10" r="1.5" />
-        </>
-      ) : (
-        <>
-          <path className="criso-glyph-wire" d="m5 18 9-14 9 14H5Z" />
-          <path className="criso-glyph-trace" d="m5 18 9-14 9 14H5Z" />
-          <circle className="criso-glyph-node criso-glyph-node--one" cx="5" cy="18" r="2" />
-          <circle className="criso-glyph-node criso-glyph-node--two" cx="14" cy="4" r="2" />
-          <circle className="criso-glyph-node criso-glyph-node--three" cx="23" cy="18" r="2" />
-        </>
-      )}
-    </svg>
-  );
+const THINK_PHRASES = ["Pensando…", "Conectando as ideias…", "Organizando a resposta…"];
+const SEARCH_PHRASES = ["Pesquisando na internet…", "Lendo as fontes…", "Cruzando informações…"];
+
+/** Texto com brilho que corre, trocando de frase a cada poucos segundos. */
+function ThinkingLabel({ searching }: { searching: boolean }) {
+  const phrases = searching ? SEARCH_PHRASES : THINK_PHRASES;
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    setI(0);
+    const t = setInterval(() => setI((n) => n + 1), 2800);
+    return () => clearInterval(t);
+  }, [searching]);
+  return <span key={i % phrases.length} className="criso-shimmer-text animate-criso-in">{phrases[i % phrases.length]}</span>;
 }

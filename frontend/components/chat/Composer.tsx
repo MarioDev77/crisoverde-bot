@@ -1,7 +1,8 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from "react";
-import { FileText, Image as ImageIcon, Loader2, Mic, Paperclip, Send, Square, X } from "lucide-react";
+import { FuturisticLoader } from "@/components/FuturisticLoader";
+import { FileText, Image as ImageIcon, Mic, Paperclip, Send, Square, X } from "lucide-react";
 import { useVoiceInput } from "@/hooks/useVoiceInput";
 import type { ChatAttachment, ChatMode } from "@/hooks/useChat";
 import { FILE_ACCEPT, MAX_FILES, guessMime, isImageMime, validateFile } from "@/lib/attachments";
@@ -150,7 +151,7 @@ export function Composer({ value, onChange, onSend, onStop, busy, locked, max, i
               className={`${ghost} ${recording ? "!bg-criso-danger/10 !text-criso-danger" : ""} disabled:cursor-wait`}
             >
               {voice.transcribing ? (
-                <Loader2 size={16} className="animate-spin" />
+                <FuturisticLoader variant="think" size={18} />
               ) : (
                 <Mic size={16} strokeWidth={1.75} className={recording ? "animate-pulse" : ""} />
               )}
