@@ -16,10 +16,12 @@ export const MODE_INFO: Record<ChatMode, { label: string; desc: string }> = {
   exercises: { label: "Exercícios", desc: "Cria exercícios e corrige com explicação." },
   activities: { label: "Atividades", desc: "Sugere atividades para casa, escola ou comunidade." },
   resources: { label: "Conteúdos", desc: "Recomenda onde aprender, sem inventar fontes." },
+  pdf: { label: "Gerar PDF", desc: "Descreva o tema: a CRISO.AI pesquisa, redige e entrega o PDF aqui na conversa." },
 };
 
 const RESPONSE_MODES: ChatMode[] = ["auto", "developer", "teacher", "sustainability"];
 const LEARNING_MODES: ChatMode[] = ["qa", "challenge", "steps", "exercises", "activities", "resources"];
+const DOCUMENT_MODES: ChatMode[] = ["pdf"];
 
 interface Props {
   mode: ChatMode;
@@ -59,6 +61,7 @@ export function ToolsMenu({ mode, onChange, searchEnabled }: Props) {
         >
           {[
             { title: "Modo de resposta", modes: RESPONSE_MODES },
+            { title: "Documentos", modes: DOCUMENT_MODES },
             { title: "Aprendizagem", modes: LEARNING_MODES },
           ].map((g, gi) => (
             <div key={g.title} role="group" aria-label={g.title}>

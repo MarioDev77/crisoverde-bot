@@ -150,6 +150,11 @@ export function ChatApp() {
     const text = input.trim();
     if ((!text && attachments.length === 0) || chat.locked) return;
     setInput("");
+    if (sendMode === "pdf" && text) {
+      setMode("auto"); // geração de PDF é de uma vez só: a próxima mensagem volta ao modo normal
+      void chat.sendPdf(text);
+      return;
+    }
     chat.send(text || "Analise os arquivos anexados.", attachments, sendMode);
   }
 

@@ -23,7 +23,7 @@ function looksLikeSearch(message: string): boolean {
 export interface ChatAttachment { name: string; mimeType: string; data: string; }
 export type ChatMode =
   | "auto" | "developer" | "teacher" | "sustainability"
-  | "qa" | "challenge" | "steps" | "exercises" | "activities" | "resources";
+  | "qa" | "challenge" | "steps" | "exercises" | "activities" | "resources" | "pdf";
 
 export interface ChatError {
   convId: string;
@@ -47,6 +47,7 @@ export function useChat(store: ConversationsStore, searchEnabled: boolean) {
   const [retryIn, setRetryIn] = useState(0);
   // Id da resposta que está sendo "escrita" na tela (efeito visual; só respostas novas, nunca o histórico).
   const [typingId, setTypingId] = useState<string | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
 
   // Trava síncrona: setState é assíncrono, então dois Enter rápidos poderiam enviar duas vezes.
   const sendingRef = useRef(false);
@@ -169,6 +170,39 @@ export function useChat(store: ConversationsStore, searchEnabled: boolean) {
     [append, create, submit]
   );
 
+  /** Gera um PDF pesquisado dentro da conversa: pesquisa, redige e monta a prévia, mostrando o progresso na mensagem. */
+  const sendPdf = useCallback(
+    async (topic: string) => {
+      const prompt = topic.trim().slice(0, 700);
+      if (!prompt || sendingRef.current) return;
+      sendingRef.current = true;
+      setPdfBusy(true);
+      setError(null);
+      const userMsg: UiMessage = { id: uid(), role: "user", content: `Gerar PDF: ${prompt}` };
+      const current = activeRef.current;
+      const convId = current ? current.id : create(userMsg);
+      if (current) append(convId, userMsg);
+      const replyId = uid();
+      append(convId, { id: replyId, role: "assistant", content: "", pdf: { status: "working", phase: 0, title: "" } });
+      const timer = setTimeout(() => store.updateMessage(convId, replyId, { pdf: { status: "working", phase: 1, title: "" } }), 6000);
+      try {
+        const draft = await api.post<{ title: string; content: string }>("/actions/draft", { prompt, title: "" });
+        clearTimeout(timer);
+        store.updateMessage(convId, replyId, { pdf: { status: "working", phase: 2, title: draft.title } });
+        const blob = await api.file("/actions/preview", { title: draft.title, content: draft.content });
+        store.updateMessage(convId, replyId, { content: `PDF “${draft.title}” gerado.`, pdf: { status: "ready", phase: 2, title: draft.title, url: URL.createObjectURL(blob) } });
+      } catch (err) {
+        clearTimeout(timer);
+        const message = err instanceof Error ? err.message : "Não foi possível gerar o PDF agora.";
+        store.updateMessage(convId, replyId, { content: "Não consegui gerar o PDF.", pdf: { status: "error", phase: 0, title: "", error: message } });
+      } finally {
+        sendingRef.current = false;
+        setPdfBusy(false);
+      }
+    },
+    [append, create, store]
+  );
+
   /** Reenvia a última mensagem do usuário (a que ficou sem resposta) sem duplicar o balão. */
   const retry = useCallback(() => {
     const current = activeRef.current;
@@ -189,5 +223,5 @@ export function useChat(store: ConversationsStore, searchEnabled: boolean) {
   /** Termina o efeito de escrita: o texto completo aparece (ou já terminou sozinho). */
   const finishTyping = useCallback(() => setTypingId(null), []);
 
-  return { pendingId, searching, error, retryIn, typingId, finishTyping, locked: pendingId !== null, send, retry, stop };
+  return { pendingId, searching, error, retryIn, typingId, finishTyping, locked: pendingId !== null || pdfBusy, send, sendPdf, retry, stop };
 }

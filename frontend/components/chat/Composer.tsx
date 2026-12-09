@@ -128,7 +128,7 @@ export function Composer({ value, onChange, onSend, onStop, busy, locked, max, i
             }}
             onKeyDown={keyDown}
             rows={1}
-            placeholder="Digite sua mensagem..."
+            placeholder={mode === "pdf" ? "Descreva o PDF que você quer gerar…" : "Digite sua mensagem..."}
             aria-label="Mensagem para a CRISO.AI"
             enterKeyHint="send"
             className="block max-h-[220px] min-h-[52px] w-full resize-none bg-transparent px-5 pb-1 pt-4 text-base leading-6 text-criso-text placeholder:text-criso-faint focus:outline-none"

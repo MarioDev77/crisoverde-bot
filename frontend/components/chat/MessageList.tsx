@@ -7,6 +7,7 @@ import type { UiMessage } from "@/lib/types";
 import type { ChatError } from "@/hooks/useChat";
 import { Mascot } from "./Mascot";
 import { TypedMessage } from "./TypedMessage";
+import { PdfCard } from "./PdfCard";
 
 interface Props {
   messages: UiMessage[];
@@ -176,6 +177,15 @@ function Message({
         <div className="min-w-0 max-w-[88%] rounded-3xl bg-criso-soft px-4 py-2.5 text-[15.5px] leading-relaxed sm:max-w-[80%]">
           <MessageText text={m.content} plain />
         </div>
+      </div>
+    );
+  }
+
+  if (m.pdf) {
+    return (
+      <div className="flex gap-3.5">
+        <Mascot size={28} decorative className="mt-0.5 shrink-0" />
+        <div className="min-w-0 flex-1"><PdfCard pdf={m.pdf} /></div>
       </div>
     );
   }

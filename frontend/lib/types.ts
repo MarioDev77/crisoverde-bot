@@ -115,6 +115,17 @@ export interface MemoryResponse {
 export interface UiMessage extends ChatMessage {
   id: string;
   sources?: SourceRef[];
+  /** PDF gerado dentro do chat (só nesta sessão: o arquivo vive no navegador). */
+  pdf?: PdfArtifact;
+}
+
+export interface PdfArtifact {
+  status: "working" | "ready" | "error";
+  /** Etapa atual da geração (0 pesquisa, 1 redação, 2 montagem). */
+  phase: number;
+  title: string;
+  url?: string;
+  error?: string;
 }
 
 export interface Conversation {
