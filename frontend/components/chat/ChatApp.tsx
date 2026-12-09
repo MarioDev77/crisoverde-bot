@@ -7,7 +7,7 @@ import { QuizDialog } from "@/components/learn/QuizDialog";
 import { useAuth } from "@/lib/auth-context";
 import { api } from "@/lib/api";
 import { useChat, type ChatAttachment, type ChatMode } from "@/hooks/useChat";
-import { looksLikePdfRequest } from "@/lib/pdfIntent";
+import { looksLikePdfFollowUp, looksLikePdfRequest } from "@/lib/pdfIntent";
 import { PdfPanel } from "./PdfPanel";
 import { useConversations } from "@/hooks/useConversations";
 import { useFavorites } from "@/hooks/useFavorites";
@@ -163,6 +163,14 @@ export function ChatApp() {
     if (sendMode === "auto" && attachments.length === 0 && looksLikePdfRequest(text)) {
       void chat.sendPdf(text, setPdfPanelId);
       return;
+    }
+    // "gere o pdf" sem tema: usa o assunto da última pergunta da pessoa nesta conversa.
+    if (sendMode === "auto" && attachments.length === 0 && looksLikePdfFollowUp(text)) {
+      const topic = [...messages].reverse().find((m) => m.role === "user" && !m.pdf && !looksLikePdfFollowUp(m.content))?.content;
+      if (topic) {
+        void chat.sendPdf(`${topic}\n\nPedido: ${text}`, setPdfPanelId, text);
+        return;
+      }
     }
     chat.send(text || "Analise os arquivos anexados.", attachments, sendMode);
   }

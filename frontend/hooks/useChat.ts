@@ -172,13 +172,13 @@ export function useChat(store: ConversationsStore, searchEnabled: boolean) {
 
   /** Gera um PDF pesquisado dentro da conversa: pesquisa, redige e monta a prévia, mostrando o progresso na mensagem. */
   const sendPdf = useCallback(
-    async (topic: string, onStart?: (messageId: string) => void) => {
+    async (topic: string, onStart?: (messageId: string) => void, shownText?: string) => {
       const prompt = topic.trim().slice(0, 700);
       if (!prompt || sendingRef.current) return;
       sendingRef.current = true;
       setPdfBusy(true);
       setError(null);
-      const userMsg: UiMessage = { id: uid(), role: "user", content: prompt };
+      const userMsg: UiMessage = { id: uid(), role: "user", content: shownText?.trim() || prompt };
       const current = activeRef.current;
       const convId = current ? current.id : create(userMsg);
       if (current) append(convId, userMsg);

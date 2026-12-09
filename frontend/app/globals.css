@@ -360,31 +360,48 @@ html {
   .criso-workspace.criso-compact :is(input, textarea, select) { font-size: .875rem; }
 }
 
-/* ───────── Mascote 3D (carregando): balança, gira 360° de lado, volta por cima e olha em volta ───────── */
+/* ───────── Mascote 3D (carregando): volume real, balança, gira 360° de lado, volta por cima e olha em volta ───────── */
 .criso-m3d { position: relative; display: inline-block; flex-shrink: 0; }
-.criso-m3d-body { position: absolute; inset: 0; transform-style: preserve-3d; transform-origin: 50% 55%; animation: criso-m3d-tour 11s ease-in-out infinite; will-change: transform; }
-.criso-m3d-face { position: absolute; inset: 0; overflow: visible; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
-.criso-m3d-back { transform: rotateY(180deg); animation: criso-m3d-back 11s step-end infinite; }
+.criso-m3d-body { position: absolute; inset: 0; transform-style: preserve-3d; transform-origin: 50% 58%; animation: criso-m3d-tour 11s ease-in-out infinite; will-change: transform; }
+.criso-m3d-layer { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; backface-visibility: hidden; -webkit-backface-visibility: hidden; transform: translateZ(calc(var(--z, 0) * var(--u))); }
+.criso-m3d-flat { backface-visibility: visible; -webkit-backface-visibility: visible; }
+.criso-m3d-back { transform: translateZ(calc(var(--z, 0) * var(--u))) rotateY(180deg); animation: criso-m3d-back 11s step-end infinite; }
+/* balanço das folhas na própria camada (animar o <path> dentro de camada 3D quebra no Chromium) */
+.criso-m3d-leafL { transform-origin: 49% 22%; transform: translateZ(calc(var(--z, 0) * var(--u))) rotateY(-24deg); animation: criso-leaf3d-l 2.1s ease-in-out infinite; }
+.criso-m3d-leafR { transform-origin: 51% 21%; transform: translateZ(calc(var(--z, 0) * var(--u))) rotateY(24deg); animation: criso-leaf3d-r 2.1s ease-in-out -1s infinite; }
+@keyframes criso-leaf3d-l { 0%, 100% { transform: translateZ(calc(var(--z, 0) * var(--u))) rotateY(-24deg) rotateZ(0); } 50% { transform: translateZ(calc(var(--z, 0) * var(--u))) rotateY(-24deg) rotateZ(4deg); } }
+@keyframes criso-leaf3d-r { 0%, 100% { transform: translateZ(calc(var(--z, 0) * var(--u))) rotateY(24deg) rotateZ(0); } 50% { transform: translateZ(calc(var(--z, 0) * var(--u))) rotateY(24deg) rotateZ(-4deg); } }
+.criso-m3d-eyes, .criso-m3d-qs { filter: drop-shadow(0 0 2.5px rgb(34 197 94 / .75)); }
+.criso-m3d-glare { pointer-events: none; }
+/* fatias: o contorno de 0,7 unidade tapa as frestas quando ele é visto de lado */
+.criso-m3d-slice { position: absolute; display: block; background: var(--c); box-shadow: 0 0 0 calc(.7 * var(--u)) var(--c); transform: translateZ(calc(var(--z, 0) * var(--u))); backface-visibility: visible; }
+.criso-m3d-head { left: calc(19.5 * var(--u)); top: calc(36.5 * var(--u)); width: calc(81 * var(--u)); height: calc(66 * var(--u)); border-radius: calc(30 * var(--u)); }
+.criso-m3d-cup { top: calc(58 * var(--u)); width: calc(11 * var(--u)); height: calc(24 * var(--u)); border-radius: calc(5.5 * var(--u)); }
+.criso-m3d-cup--l { left: calc(11 * var(--u)); }
+.criso-m3d-cup--r { left: calc(98 * var(--u)); }
+/* sombra no chão que respira junto com o balanço */
+.criso-m3d-shadow { position: absolute; left: 18%; right: 18%; bottom: -3%; height: 9%; border-radius: 50%; background: radial-gradient(closest-side, rgb(0 0 0 / .3), transparent); animation: criso-m3d-shadow 11s ease-in-out infinite; }
+@keyframes criso-m3d-shadow { 0%, 22%, 54%, 100% { transform: scaleX(1); opacity: .9; } 10%, 46%, 82% { transform: scaleX(1.12); opacity: .7; } 38%, 70% { transform: scaleX(.8); opacity: .5; } }
 
-/* 0–22% balança pro lado e pro outro · 24–38% giro 360° (de lado) · 40–52% balança · 54–70% volta por cima (por trás e pela frente) · resto: assenta */
+/* 0–22% balança com giros curtos de cabeça (mostra o volume) · 24–38% giro 360° de lado · 54–70% volta por cima (por trás e pela frente) · resto: assenta */
 @keyframes criso-m3d-tour {
-  0%   { transform: translateX(0) rotateX(0) rotateY(0) rotateZ(0); }
-  6%   { transform: translateX(-9%) rotateX(0) rotateY(0) rotateZ(-5deg); }
-  14%  { transform: translateX(9%) rotateX(0) rotateY(0) rotateZ(5deg); }
-  22%  { transform: translateX(0) rotateX(0) rotateY(0) rotateZ(0); }
-  38%  { transform: translateX(0) rotateX(0) rotateY(360deg) rotateZ(0); }
-  42%  { transform: translateX(-8%) rotateX(0) rotateY(360deg) rotateZ(-4deg); }
-  49%  { transform: translateX(8%) rotateX(0) rotateY(360deg) rotateZ(4deg); }
-  54%  { transform: translateX(0) rotateX(0) rotateY(360deg) rotateZ(0); }
-  70%  { transform: translateX(0) rotateX(-360deg) rotateY(360deg) rotateZ(0); }
-  78%  { transform: translateX(-7%) rotateX(-360deg) rotateY(360deg) rotateZ(-4deg); }
-  88%  { transform: translateX(7%) rotateX(-360deg) rotateY(360deg) rotateZ(4deg); }
-  100% { transform: translateX(0) rotateX(-360deg) rotateY(360deg) rotateZ(0); }
+  0%   { transform: translateX(0) rotateX(7deg) rotateY(0) rotateZ(0); }
+  6%   { transform: translateX(-9%) rotateX(4deg) rotateY(-22deg) rotateZ(-5deg); }
+  14%  { transform: translateX(9%) rotateX(4deg) rotateY(22deg) rotateZ(5deg); }
+  22%  { transform: translateX(0) rotateX(7deg) rotateY(0) rotateZ(0); }
+  38%  { transform: translateX(0) rotateX(7deg) rotateY(360deg) rotateZ(0); }
+  42%  { transform: translateX(-8%) rotateX(4deg) rotateY(338deg) rotateZ(-4deg); }
+  49%  { transform: translateX(8%) rotateX(4deg) rotateY(382deg) rotateZ(4deg); }
+  54%  { transform: translateX(0) rotateX(7deg) rotateY(360deg) rotateZ(0); }
+  70%  { transform: translateX(0) rotateX(-353deg) rotateY(360deg) rotateZ(0); }
+  78%  { transform: translateX(-7%) rotateX(-356deg) rotateY(338deg) rotateZ(-4deg); }
+  88%  { transform: translateX(7%) rotateX(-356deg) rotateY(382deg) rotateZ(4deg); }
+  100% { transform: translateX(0) rotateX(-353deg) rotateY(360deg) rotateZ(0); }
 }
-/* costas: viradas pra o giro de lado na 1ª metade e pra a volta por cima na 2ª (troca acontece com ele de frente, invisível) */
+/* costas: viradas pra o giro de lado na 1ª metade e pra a volta por cima na 2ª (a troca acontece com ele de frente, invisível) */
 @keyframes criso-m3d-back {
-  0%, 49.9% { transform: rotateY(180deg); }
-  50%, 100% { transform: rotateX(180deg); }
+  0%, 49.9% { transform: translateZ(calc(var(--z, 0) * var(--u))) rotateY(180deg); }
+  50%, 100% { transform: translateZ(calc(var(--z, 0) * var(--u))) rotateX(180deg); }
 }
 .criso-mascot-look { animation: criso-mascot-look 5.5s ease-in-out infinite; }
 @keyframes criso-mascot-look {
@@ -405,8 +422,8 @@ html {
   0%   { opacity: 0; transform: translateY(8px) scale(.5) rotate(-8deg); }
   18%  { opacity: 1; transform: translateY(0) scale(1) rotate(4deg); }
   55%  { opacity: 1; transform: translateY(-10px) scale(1.05) rotate(-4deg); }
-  80%  { opacity: 0; transform: translateY(-24px) scale(.9) rotate(6deg); }
-  100% { opacity: 0; transform: translateY(-24px) scale(.9); }
+  80%  { opacity: 0; transform: translateY(-26px) scale(.9) rotate(6deg); }
+  100% { opacity: 0; transform: translateY(-26px) scale(.9); }
 }
 
 /* ───────── Mascote feliz (entrega) ───────── */
