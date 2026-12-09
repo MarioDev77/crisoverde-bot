@@ -172,7 +172,7 @@ export function useChat(store: ConversationsStore, searchEnabled: boolean) {
 
   /** Gera um PDF pesquisado dentro da conversa: pesquisa, redige e monta a prévia, mostrando o progresso na mensagem. */
   const sendPdf = useCallback(
-    async (topic: string) => {
+    async (topic: string, onStart?: (messageId: string) => void) => {
       const prompt = topic.trim().slice(0, 700);
       if (!prompt || sendingRef.current) return;
       sendingRef.current = true;
@@ -184,6 +184,7 @@ export function useChat(store: ConversationsStore, searchEnabled: boolean) {
       if (current) append(convId, userMsg);
       const replyId = uid();
       append(convId, { id: replyId, role: "assistant", content: "", pdf: { status: "working", phase: 0, title: "" } });
+      onStart?.(replyId);
       const timer = setTimeout(() => store.updateMessage(convId, replyId, { pdf: { status: "working", phase: 1, title: "" } }), 6000);
       try {
         const draft = await api.post<{ title: string; content: string; design?: Record<string, string> }>("/actions/draft", { prompt, title: "" });

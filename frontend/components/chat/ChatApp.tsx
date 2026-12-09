@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth-context";
 import { api } from "@/lib/api";
 import { useChat, type ChatAttachment, type ChatMode } from "@/hooks/useChat";
 import { looksLikePdfRequest } from "@/lib/pdfIntent";
+import { PdfPanel } from "./PdfPanel";
 import { useConversations } from "@/hooks/useConversations";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useHealth } from "@/hooks/useHealth";
@@ -47,6 +48,7 @@ export function ChatApp() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [learnOpen, setLearnOpen] = useState(false);
+  const [pdfPanelId, setPdfPanelId] = useState<string | null>(null);
   // Modo de resposta do chat: fica aqui (e não no campo de mensagem) para as ferramentas de
   // aprendizagem poderem ativá-lo e as respostas seguintes manterem o jeito de tutora.
   const [mode, setMode] = useState<ChatMode>("auto");
@@ -59,6 +61,7 @@ export function ChatApp() {
   const messages = active?.messages ?? [];
   const busy = chat.pendingId !== null && chat.pendingId === active?.id;
   const error = chat.error && chat.error.convId === active?.id ? chat.error : null;
+  const pdfPanel = pdfPanelId ? messages.find((m) => m.id === pdfPanelId)?.pdf ?? null : null;
 
   const rename = useCallback(
     (id: string, title: string) => void store.rename(id, title).catch(() => alert("Não foi possível renomear a conversa.")),
@@ -153,12 +156,12 @@ export function ChatApp() {
     setInput("");
     if (sendMode === "pdf" && text) {
       setMode("auto"); // geração de PDF é de uma vez só: a próxima mensagem volta ao modo normal
-      void chat.sendPdf(text);
+      void chat.sendPdf(text, setPdfPanelId);
       return;
     }
     // Pedido claro de PDF ("gere um pdf sobre X"): gera o PDF na conversa, sem precisar abrir Ferramentas.
     if (sendMode === "auto" && attachments.length === 0 && looksLikePdfRequest(text)) {
-      void chat.sendPdf(text);
+      void chat.sendPdf(text, setPdfPanelId);
       return;
     }
     chat.send(text || "Analise os arquivos anexados.", attachments, sendMode);
@@ -296,6 +299,8 @@ export function ChatApp() {
                 if (!activeId) throw new Error("Conversa indisponível");
                 await api.post(`/conversations/${activeId}/feedback`, { sig, rating });
               }}
+              openPdfId={pdfPanel ? pdfPanelId : null}
+              onOpenPdf={setPdfPanelId}
               onTransform={(action) => chat.send(action === "simplify"
                 ? "Simplifique sua resposta anterior com linguagem mais simples e preserve os pontos principais."
                 : "Resuma sua resposta anterior em poucos tópicos, preservando as informações essenciais.", [], "teacher")}
@@ -327,6 +332,8 @@ export function ChatApp() {
           </div>
         </main>
       </div>
+
+      {pdfPanel && <PdfPanel pdf={pdfPanel} onClose={() => setPdfPanelId(null)} />}
 
       <MemoryPanel open={memoryOpen} onClose={() => setMemoryOpen(false)} />
 

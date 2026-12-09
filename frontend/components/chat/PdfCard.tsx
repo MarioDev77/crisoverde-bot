@@ -1,28 +1,27 @@
 "use client";
 
-import { AlertCircle, Download, ExternalLink, FileText } from "lucide-react";
+import { AlertCircle, Download, FileText } from "lucide-react";
 import type { PdfArtifact } from "@/lib/types";
 import { Mascot } from "./Mascot";
 
-const STEPS = ["Pesquisando fontes", "Redigindo o conteúdo", "Montando o PDF"];
-const fileName = (title: string) => (title.replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[-.]+|[-.]+$/g, "").slice(0, 80) || "documento-crisoverde") + ".pdf";
+export const PDF_STEPS = ["Pesquisando fontes", "Redigindo o conteúdo", "Montando o PDF"];
+export const pdfFileName = (title: string) => (title.replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[-.]+|[-.]+$/g, "").slice(0, 80) || "documento-crisoverde") + ".pdf";
 
-/** PDF dentro da conversa: progresso com o mascote, depois prévia horizontal com baixar/abrir. */
-export function PdfCard({ pdf }: { pdf: PdfArtifact }) {
+/** Cartão compacto na conversa: o PDF em si abre no painel ao lado. */
+export function PdfCard({ pdf, open, onOpen }: { pdf: PdfArtifact; open: boolean; onOpen: () => void }) {
   if (pdf.status === "working") {
     return (
-      <div role="status" aria-live="polite" className="flex max-w-md items-center gap-4 rounded-2xl border border-criso-line bg-criso-surface p-4">
-        <Mascot size={56} decorative animated className="shrink-0" />
-        <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold">{STEPS[pdf.phase]}…</p>
-          <div className="mt-2 flex gap-1.5" aria-hidden="true">
-            {STEPS.map((step, i) => (
+      <button type="button" onClick={onOpen} aria-label="Ver o PDF sendo gerado" className="flex w-full max-w-md items-center gap-3.5 rounded-2xl border border-criso-line bg-criso-surface p-3.5 text-left transition-colors hover:border-criso-accent/60">
+        <Mascot size={40} decorative animated className="shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold">{PDF_STEPS[pdf.phase]}…</span>
+          <span className="mt-2 flex gap-1.5" aria-hidden="true">
+            {PDF_STEPS.map((step, i) => (
               <span key={step} className={`h-1 flex-1 rounded-full ${i <= pdf.phase ? "bg-criso-accent" : "bg-criso-line"} ${i === pdf.phase ? "animate-pulse" : ""}`} />
             ))}
-          </div>
-          <p className="mt-2 text-xs text-criso-muted">Isso pode levar alguns segundos.</p>
-        </div>
-      </div>
+          </span>
+        </span>
+      </button>
     );
   }
 
@@ -39,19 +38,15 @@ export function PdfCard({ pdf }: { pdf: PdfArtifact }) {
   }
 
   return (
-    <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-criso-line bg-criso-surface">
-      <div className="flex items-center gap-3 border-b border-criso-line px-4 py-3">
-        <FileText size={18} className="shrink-0 text-criso-accent" aria-hidden="true" />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">{pdf.title}</p>
-          <p className="text-xs text-criso-muted">PDF · A4 horizontal</p>
-        </div>
-      </div>
-      <iframe title={`Prévia do PDF: ${pdf.title}`} src={`${pdf.url}#toolbar=0&navpanes=0&view=Fit`} className="block aspect-[297/210] w-full border-0 bg-neutral-300" />
-      <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-        <a href={pdf.url} download={fileName(pdf.title)} className="inline-flex items-center gap-1.5 rounded-full bg-criso-accent px-4 py-2 text-sm font-semibold text-criso-primary-fg hover:opacity-90"><Download size={15} aria-hidden="true" />Baixar PDF</a>
-        <a href={pdf.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-full border border-criso-line px-4 py-2 text-sm font-medium hover:border-criso-accent hover:text-criso-link"><ExternalLink size={15} aria-hidden="true" />Abrir</a>
-      </div>
+    <div className={`flex w-full max-w-md items-center gap-1 rounded-2xl border bg-criso-surface transition-colors ${open ? "border-criso-accent/60" : "border-criso-line hover:border-criso-accent/60"}`}>
+      <button type="button" onClick={onOpen} className="flex min-w-0 flex-1 items-center gap-3.5 p-3.5 text-left">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-criso-accent/15 text-criso-accent"><FileText size={20} aria-hidden="true" /></span>
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-semibold">{pdf.title}</span>
+          <span className="block text-xs text-criso-muted">PDF · A4 horizontal · {open ? "aberto ao lado" : "clique para abrir"}</span>
+        </span>
+      </button>
+      <a href={pdf.url} download={pdfFileName(pdf.title)} aria-label="Baixar PDF" title="Baixar PDF" className="mr-2.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-criso-muted transition-colors hover:bg-criso-raised hover:text-criso-text"><Download size={17} aria-hidden="true" /></a>
     </div>
   );
 }

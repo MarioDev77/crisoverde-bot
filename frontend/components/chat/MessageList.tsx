@@ -27,11 +27,14 @@ interface Props {
   onFinishTyping: () => void;
   onRate: (sig: string, rating: 1 | -1) => Promise<void>;
   onTransform: (action: "simplify" | "summarize") => void;
+  /** PDF aberto no painel lateral (id da mensagem) e como abrir outro. */
+  openPdfId: string | null;
+  onOpenPdf: (messageId: string) => void;
 }
 
 const NEAR_BOTTOM_PX = 96;
 
-export function MessageList({ messages, conversationId, busy, searching, error, retryIn, locked, onRetry, onStop, typingId, onFinishTyping, onRate, onTransform }: Props) {
+export function MessageList({ messages, conversationId, busy, searching, error, retryIn, locked, onRetry, onStop, typingId, onFinishTyping, onRate, onTransform, openPdfId, onOpenPdf }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   /** Verdadeiro enquanto a pessoa está perto do fim. Se ela rolou para cima para reler, a tela não a puxa para baixo. */
   const stickRef = useRef(true);
@@ -87,6 +90,8 @@ export function MessageList({ messages, conversationId, busy, searching, error, 
               canRate={m.id === lastAssistantId && !!conversationId && !conversationId.startsWith("local_")}
               onRate={onRate}
               onTransform={onTransform}
+              openPdfId={openPdfId}
+              onOpenPdf={onOpenPdf}
             />
           ))}
 
@@ -157,6 +162,8 @@ function Message({
   onTransform,
   onTick,
   onFinishTyping,
+  openPdfId,
+  onOpenPdf,
 }: {
   message: UiMessage;
   typing: boolean;
@@ -167,6 +174,8 @@ function Message({
   onTransform: Props["onTransform"];
   onTick: () => void;
   onFinishTyping: () => void;
+  openPdfId: string | null;
+  onOpenPdf: (messageId: string) => void;
 }) {
   const [rating, setRating] = useState<1 | -1 | null>(null);
   const [ratingBusy, setRatingBusy] = useState(false);
@@ -185,7 +194,7 @@ function Message({
     return (
       <div className="flex gap-3.5">
         <Mascot size={28} decorative className="mt-0.5 shrink-0" />
-        <div className="min-w-0 flex-1"><PdfCard pdf={m.pdf} /></div>
+        <div className="min-w-0 flex-1"><PdfCard pdf={m.pdf} open={openPdfId === m.id} onOpen={() => onOpenPdf(m.id)} /></div>
       </div>
     );
   }
